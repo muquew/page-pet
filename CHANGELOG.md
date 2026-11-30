@@ -1,0 +1,13 @@
+# 变更日志
+
+本项目的所有重要变更都记录在此文件中。
+
+格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
+
+## [Unreleased]
+
+### Added
+
+- 项目文档集：产品定义、技术方案、竞品调研、开发路线图
+- 仓库规范文件：README、LICENSE（MIT）、贡献指南、行为准则、安全政策
+- GitHub 模板：Issue 模板（缺陷报告、功能请求）与 PR 模板
