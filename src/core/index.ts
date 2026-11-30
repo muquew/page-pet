@@ -3,6 +3,14 @@
  * (docs/DESIGN.md §6).
  */
 
+export { Body, GRAVITY_PX_PER_SEC2, RUN_SPEED_PX_PER_SEC, WALK_SPEED_PX_PER_SEC } from './motion';
+export { DecisionMaker } from './decisions';
+export type { Decision, DecisionMakerOptions } from './decisions';
+export { PetInteraction, THROW_MIN_SPEED_PX_PER_SEC } from './interaction';
+export type { PetInteractionOptions, PointerPoint, ReleaseInfo } from './interaction';
+export { PetController } from './controller';
+export type { PetControllerOptions, WorldBounds } from './controller';
+
 /** Standard pet states (docs/SPEC.md §3 action vocabulary). */
 export type PetState =
   | 'idle'

@@ -50,6 +50,12 @@
         <button id="btn-secondary" type="button">Secondary action</button>
       </div>
 
+      <div class="row">
+        <button id="btn-sleep" type="button">Make the cat sleep</button>
+        <button id="btn-toggle" type="button">Remove the cat</button>
+      </div>
+      <p><strong>Tip:</strong> click the cat — or drag it and throw it across the screen.</p>
+
       <div class="card">
         <h2>A card to stand on</h2>
         <p>
@@ -59,9 +65,12 @@
       </div>
 
       <p>
-        The cat lives at the bottom of the viewport: it idles, blinks, and every few seconds
-        walks back and forth, turning around at the edges. It never intercepts your clicks —
-        the buttons above stay fully usable.
+        The cat lives at the bottom of the viewport: it idles, blinks, walks and runs around,
+        and sometimes falls asleep. Click it and it reacts; drag it and let go mid-air and it
+        falls back down. Only the cat itself takes pointer events — the buttons above stay
+        fully usable. The two buttons in the second row call the host API:
+        <code>PagePet.do('sleep')</code> and <code>PagePet.destroy()</code> /
+        <code>PagePet.init(...)</code>.
       </p>
       <p>
         Note: this page must be served over HTTP (e.g. <code>npx serve .</code> from the repo
@@ -73,7 +82,22 @@
     <!-- Build first (pnpm build), then serve the repo root statically. -->
     <script src="../dist/page-pet.iife.js"></script>
     <script>
-      PagePet.init({ pet: 'default-cat', petUrl: '../pets/default-cat' });
+      var petConfig = { pet: 'default-cat', petUrl: '../pets/default-cat' };
+      PagePet.init(petConfig);
+
+      document.getElementById('btn-sleep').addEventListener('click', function () {
+        PagePet.do('sleep');
+      });
+      var toggleBtn = document.getElementById('btn-toggle');
+      toggleBtn.addEventListener('click', function () {
+        if (toggleBtn.textContent === 'Remove the cat') {
+          PagePet.destroy();
+          toggleBtn.textContent = 'Bring the cat back';
+        } else {
+          PagePet.init(petConfig);
+          toggleBtn.textContent = 'Remove the cat';
+        }
+      });
     </script>
   </body>
 </html>

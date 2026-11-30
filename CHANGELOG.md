@@ -13,3 +13,4 @@
 - 仓库规范文件：README、LICENSE（MIT）、贡献指南、行为准则、安全政策
 - GitHub 模板：Issue 模板（缺陷报告、功能请求）与 PR 模板
 - 工程脚手架：TypeScript + Vite（ESM/CJS/IIFE 三产物）+ Vitest 冒烟测试 + GitHub Actions CI；运行时入口骨架（init/destroy/on/do，挂载空覆盖层）
+- P0 运行时：资产包加载与校验、Canvas 精灵动画渲染、状态机与决策器、重力与运动系统、点击/拖拽/甩飞互动、宿主事件（init/click/sleep/destroy）；内置占位宠物 default-cat
