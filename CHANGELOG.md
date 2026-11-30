@@ -12,3 +12,4 @@
 - 规范文档：仓库目录结构、宠物资产包格式、动作词表、宿主配置与技能定义格式
 - 仓库规范文件：README、LICENSE（MIT）、贡献指南、行为准则、安全政策
 - GitHub 模板：Issue 模板（缺陷报告、功能请求）与 PR 模板
+- 工程脚手架：TypeScript + Vite（ESM/CJS/IIFE 三产物）+ Vitest 冒烟测试 + GitHub Actions CI；运行时入口骨架（init/destroy/on/do，挂载空覆盖层）

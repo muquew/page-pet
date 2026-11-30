@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>page-pet demo</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 2rem auto;
+        max-width: 42rem;
+        padding: 0 1rem;
+        line-height: 1.6;
+      }
+      header {
+        border-bottom: 1px solid #ddd;
+        margin-bottom: 1.5rem;
+        padding-bottom: 0.5rem;
+      }
+      .row {
+        display: flex;
+        gap: 0.75rem;
+        margin: 1.25rem 0;
+      }
+      button {
+        font-size: 1rem;
+        padding: 0.5rem 1rem;
+        cursor: pointer;
+      }
+      .card {
+        border: 1px solid #ddd;
+        border-radius: 8px;
+        padding: 1rem;
+        margin: 1.25rem 0;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>page-pet demo</h1>
+      <p>
+        A plain static page. The pet overlay is mounted by the two script tags at the end of the
+        body — the page itself needs no other changes.
+      </p>
+    </header>
+
+    <main>
+      <div class="row">
+        <button id="btn-primary" type="button">Primary action</button>
+        <button id="btn-secondary" type="button">Secondary action</button>
+      </div>
+
+      <div class="card">
+        <h2>A card to stand on</h2>
+        <p>
+          Later stages will let the pet climb onto elements like this card, walk along their top
+          edges, and react when you click the buttons above.
+        </p>
+      </div>
+
+      <p>
+        Scroll, click and resize the window: for now the overlay stays invisible and out of the way
+        — Stage 1 only proves the mount lifecycle. Behavior arrives in Stage 2.
+      </p>
+    </main>
+
+    <!-- Build first (pnpm build), then this page works as-is. -->
+    <script src="../dist/page-pet.iife.js"></script>
+    <script>
+      PagePet.init({});
+    </script>
+  </body>
+</html>
