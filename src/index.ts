@@ -4,15 +4,20 @@
  * `init()` mounts a `<web-pet>` overlay element, loads the configured pet
  * pack, and starts the runtime: a canvas renderer, the behavior controller
  * (state machine + motion + decision maker) and the main loop
- * (docs/DESIGN.md §4–§6). The pet lives at the bottom of the viewport: it
- * idles, walks, runs, sleeps, reacts to clicks, and can be dragged and
- * thrown. `destroy()` stops everything and removes all traces.
+ * (docs/DESIGN.md §4–§6). The pet roams the viewport floor and — via
+ * automatic page sensing (§7) — the tops of page elements: it stands on
+ * cards and nav bars, climbs up to them, follows them when they move,
+ * and goes to watch elements the user clicks. It idles, walks, runs,
+ * sleeps, reacts to clicks, and can be dragged and thrown.
+ * `destroy()` stops everything and removes all traces.
  */
 
 import { loadPetPack, resolveActionName } from './assets/index';
 import type { PetPack } from './assets/index';
 import { Loop, PetController, PetInteraction } from './core/index';
 import { Animator, Renderer } from './render/index';
+import { DomGeometryProvider, SensingEngine } from './sensing/index';
+import type { Rect } from './sensing/index';
 
 /** Options accepted by {@link init}. Field semantics follow docs/SPEC.md §4. */
 export interface PagePetConfig {
@@ -115,6 +120,31 @@ function createRuntime(pack: PetPack, config: PagePetConfig, container: HTMLElem
         : window.innerWidth - halfWidth - 24;
   const startY = typeof config.position === 'object' ? config.position.y : window.innerHeight;
 
+  // Page sensing (docs/DESIGN.md §7): scan the host document into a
+  // geometry table; the controller stands the pet on element tops.
+  // Forbidden zones (docs/SPEC.md §4) hide surfaces from the pet:
+  // selector zones are resolved against the live document per query.
+  const resolveZones = (): Rect[] => {
+    const zones: Rect[] = [];
+    for (const zone of config.forbiddenZones ?? []) {
+      if (typeof zone === 'string') {
+        const el = document.querySelector(zone);
+        if (el) {
+          const r = el.getBoundingClientRect();
+          zones.push({ x: r.x, y: r.y, width: r.width, height: r.height });
+        }
+      } else {
+        zones.push(zone);
+      }
+    }
+    return zones;
+  };
+  const sensing = new SensingEngine(new DomGeometryProvider(root), {
+    petWidthPx: frameW,
+    petHeightPx: frameH,
+    forbiddenZones: resolveZones,
+  });
+
   const controller = new PetController({
     bounds: () => ({
       minX: halfWidth + 4,
@@ -126,7 +156,27 @@ function createRuntime(pack: PetPack, config: PagePetConfig, container: HTMLElem
     facing: -1,
     onSleep: () => emit('sleep'),
     onClick: () => emit('click'),
+    world: sensing.world(),
+    size: { width: frameW, height: frameH },
   });
+  sensing.start();
+
+  // Watch behavior: clicks anywhere on the page (capture phase) make
+  // the pet face and approach the clicked element. Clicks on the pet
+  // itself are retargeted to the host element and handled by the
+  // pointer interaction instead, so they are ignored here.
+  const onDocumentClick = (event: MouseEvent): void => {
+    const target = event.target;
+    if (!(target instanceof Element) || target === root || root?.contains(target)) return;
+    const entry = sensing.entryForElement(target);
+    if (!entry) return;
+    const rect = sensing.entryViewportRect(entry);
+    controller.watch({
+      x: rect.x + rect.width / 2,
+      surfaceId: sensing.world().surfaceForElement(entry.id) ? entry.id : null,
+    });
+  };
+  document.addEventListener('click', onDocumentClick, true);
 
   // The pet's pointer target: an invisible box that follows the drawn
   // sprite frame. It is the only element in the overlay that takes
@@ -188,6 +238,8 @@ function createRuntime(pack: PetPack, config: PagePetConfig, container: HTMLElem
     stop: () => {
       loop.stop();
       interaction.destroy();
+      document.removeEventListener('click', onDocumentClick, true);
+      sensing.stop();
       hit.remove();
       renderer.destroy();
     },

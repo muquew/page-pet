@@ -18,6 +18,20 @@ export interface Decision {
   durationMs?: number;
   /** Walk/run destination: anchor x in viewport pixels. */
   targetX?: number;
+  /**
+   * When set, the walk heads to the floor point below this platform and
+   * then climbs it (P1 page sensing). `targetX` is the floor-side
+   * approach point; the controller orchestrates the climb on arrival.
+   */
+  platformId?: number;
+}
+
+/** A climbable platform the decision maker may send the pet to. */
+export interface PlatformOption {
+  /** Surface element id (from the geometry table). */
+  id: number;
+  /** Floor-side approach x: where the pet stands before climbing. */
+  baseX: number;
 }
 
 export interface DecisionMakerOptions {
@@ -27,6 +41,10 @@ export interface DecisionMakerOptions {
   onSleep?: () => void;
   /** Roaming range used to pick walk/run targets. */
   bounds?: () => { minX: number; maxX: number };
+  /** Climbable platforms currently available (P1 sensing), if any. */
+  platforms?: () => PlatformOption[];
+  /** Whether the pet is currently standing on the viewport floor. */
+  onFloor?: () => boolean;
 }
 
 /** Behavior durations, ms (docs/DESIGN.md §6, docs/SPEC.md §3). */
@@ -38,6 +56,8 @@ export const SLEEP_MAX_MS = 15000;
 export const REACT_DURATION_MS = 600;
 /** Chance of an unprovoked reaction per decision. */
 const REACT_CHANCE = 0.06;
+/** Chance of heading to a climbable platform per decision while on the floor. */
+const PLATFORM_CHANCE = 0.25;
 /** Base chance of falling asleep per decision while idling. */
 const SLEEP_BASE_CHANCE = 0.04;
 /** Sleep chance once the pet has idled through several decisions. */
@@ -54,6 +74,8 @@ export class DecisionMaker {
   private readonly rng: () => number;
   private readonly onSleep?: () => void;
   private readonly bounds: () => { minX: number; maxX: number };
+  private readonly platformsFn?: () => PlatformOption[];
+  private readonly onFloorFn?: () => boolean;
   /** Consecutive decisions spent idling; long streaks invite sleep. */
   private idleStreak = 0;
 
@@ -61,6 +83,8 @@ export class DecisionMaker {
     this.rng = options.rng ?? Math.random;
     this.onSleep = options.onSleep;
     this.bounds = options.bounds ?? (() => ({ minX: 0, maxX: 0 }));
+    this.platformsFn = options.platforms;
+    this.onFloorFn = options.onFloor;
   }
 
   /** Choose the next behavior, given the state that just completed. */
@@ -80,6 +104,16 @@ export class DecisionMaker {
     const sleepChance = this.idleStreak >= IDLE_STREAK_FOR_SLEEP ? SLEEP_STREAK_CHANCE : SLEEP_BASE_CHANCE;
     if (this.rng() < sleepChance) return this.sleepDecision();
     if (this.rng() < REACT_CHANCE) return { state: 'react', durationMs: REACT_DURATION_MS };
+
+    // Occasionally head for a climbable platform (P1): walk to the
+    // floor point below it; the controller climbs on arrival.
+    if (this.onFloorFn?.() && this.platformsFn) {
+      const platforms = this.platformsFn();
+      if (platforms.length > 0 && this.rng() < PLATFORM_CHANCE) {
+        const picked = platforms[Math.min(platforms.length - 1, Math.floor(this.rng() * platforms.length))];
+        return { state: 'walk', targetX: picked.baseX, platformId: picked.id };
+      }
+    }
 
     const choices: WeightedChoice[] =
       from === 'idle'
