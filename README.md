@@ -49,6 +49,7 @@ init({ pet: 'default-cat' });
 | --- | --- |
 | [产品定义](docs/PRODUCT.md) | 产品定位、目标用户、功能与非功能需求、成功标准 |
 | [技术方案](docs/DESIGN.md) | 总体架构、接入/渲染/资产/行为/互动/技能的设计与选型 |
+| [规范](docs/SPEC.md) | 仓库目录结构、宠物资产包格式、动作词表、宿主配置与技能定义 |
 | [竞品调研](docs/LANDSCAPE.md) | 现有同类工作（看板娘、Shimeji、VS Code Pets 等）与差异化定位 |
 | [开发路线图](docs/ROADMAP.md) | 开发阶段划分、每阶段交付物与验收标准、日常协作流程 |
 | [贡献指南](CONTRIBUTING.md) | 分支策略、提交规范、PR 流程、计划工具链 |
