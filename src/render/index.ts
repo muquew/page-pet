@@ -94,6 +94,11 @@ export class Renderer {
     window.addEventListener('resize', this.onResize);
   }
 
+  /** The 2D context, DPR-transformed to CSS pixels (shared with effects). */
+  get context(): CanvasRenderingContext2D {
+    return this.ctx;
+  }
+
   /** Viewport size in CSS pixels. */
   get width(): number {
     return window.innerWidth;

@@ -44,6 +44,12 @@ export interface PetControllerOptions {
   /** Fired when the pet is clicked (quick, near-stationary press). */
   onClick?: () => void;
   /**
+   * Consulted at every decision point before the decision maker runs.
+   * Return true to take over this beat entirely (e.g. the skill layer
+   * casts a skill); the decision maker is then skipped for this beat.
+   */
+  onDecision?: () => boolean;
+  /**
    * Surface world from page sensing (P1). Defaults to a floor-only
    * world: the pet then lives on the viewport bottom, as in P0.
    */
@@ -116,7 +122,10 @@ export class PetController {
   private readonly size: { width: number; height: number };
   private readonly onSleep?: () => void;
   private readonly onClick?: () => void;
+  private readonly onDecision?: () => boolean;
   private readonly rng: () => number;
+  /** Action to render while in the skill state (e.g. `skill-sparkle`). */
+  private skillActionName: string | null = null;
 
   /** Ms left in the current timed behavior; Infinity for walk/run/fall. */
   private behaviorLeftMs = Infinity;
@@ -139,6 +148,7 @@ export class PetController {
     this.size = options.size ?? { width: 96, height: 96 };
     this.onSleep = options.onSleep;
     this.onClick = options.onClick;
+    this.onDecision = options.onDecision;
     this.rng = options.rng ?? Math.random;
     const { groundY } = options.bounds();
     this.body = new Body(options.start.x, options.start.y, groundY);
@@ -175,6 +185,34 @@ export class PetController {
 
   get state(): PetState {
     return this.machine.state;
+  }
+
+  /**
+   * The action name the renderer should play: the state name, except
+   * in the skill state, where it is the casting skill's action.
+   */
+  get actionName(): string {
+    if (this.machine.state === 'skill' && this.skillActionName) return this.skillActionName;
+    return this.machine.state;
+  }
+
+  /**
+   * Enter the skill state playing `actionName` for `durationMs`
+   * (docs/DESIGN.md §6: skill is a high-priority timed state). Refused
+   * — returns false — while the pet is dragged, falling or climbing,
+   * or otherwise airborne; the caller must treat that as "not cast"
+   * (in particular, no cooldown may be burned for a refused cast).
+   */
+  castSkill(actionName: string, durationMs: number): boolean {
+    const state = this.machine.state;
+    if (state === 'dragged' || state === 'fall' || state === 'climb') return false;
+    if (!this.body.grounded) return false;
+    this.goal = null;
+    this.climbId = null;
+    this.skillActionName = actionName;
+    this.machine.set('skill');
+    this.behaviorLeftMs = durationMs;
+    return true;
   }
 
   /** Element id of the surface the pet stands on (null = floor). */
@@ -381,6 +419,9 @@ export class PetController {
   // -- Internals ----------------------------------------------------------
 
   private nextDecision(): void {
+    // The skill layer may claim this beat (autonomous cast).
+    if (this.onDecision?.()) return;
+
     // While on a platform, sometimes hop back down to the floor.
     if (this.standingId !== null && this.rng() < PLATFORM_LEAVE_CHANCE) {
       const surface = this.world.surfaceForElement(this.standingId);

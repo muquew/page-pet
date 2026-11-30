@@ -8,8 +8,12 @@
  * automatic page sensing (§7) — the tops of page elements: it stands on
  * cards and nav bars, climbs up to them, follows them when they move,
  * and goes to watch elements the user clicks. It idles, walks, runs,
- * sleeps, reacts to clicks, and can be dragged and thrown.
- * `destroy()` stops everything and removes all traces.
+ * sleeps, reacts to clicks, and can be dragged and thrown. It casts
+ * skills (docs/SPEC.md §5) — particle bursts on the shared canvas and
+ * temporary effects on nearby elements — on its own on rare occasions
+ * and whenever the host asks via `do('skill:<id>')`; `say()` shows a
+ * speech bubble over its head. `destroy()` stops everything and
+ * removes all traces.
  */
 
 import { loadPetPack, resolveActionName } from './assets/index';
@@ -18,6 +22,15 @@ import { Loop, PetController, PetInteraction } from './core/index';
 import { Animator, Renderer } from './render/index';
 import { DomGeometryProvider, SensingEngine } from './sensing/index';
 import type { Rect } from './sensing/index';
+import {
+  BUILTIN_SKILLS,
+  ElementEffects,
+  ParticleSystem,
+  SkillEngine,
+  SkillRegistry,
+  SpeechBubble,
+} from './skills/index';
+import type { SkillDef } from './skills/index';
 
 /** Options accepted by {@link init}. Field semantics follow docs/SPEC.md §4. */
 export interface PagePetConfig {
@@ -82,6 +95,8 @@ function emit(event: PagePetEvent, payload?: unknown): void {
 interface Runtime {
   stop: () => void;
   doAction: (action: string) => void;
+  castSkill: (skillId: string) => void;
+  say: (text: string, durationMs?: number) => void;
 }
 
 let runtime: Runtime | null = null;
@@ -145,6 +160,58 @@ function createRuntime(pack: PetPack, config: PagePetConfig, container: HTMLElem
     forbiddenZones: resolveZones,
   });
 
+  // Skill layer (docs/DESIGN.md §8, docs/SPEC.md §5): definitions are
+  // the engine built-ins overlaid with the pack's own `skills` array.
+  const registry = new SkillRegistry();
+  for (const def of BUILTIN_SKILLS) registry.register(def);
+  for (const raw of manifest.skills ?? []) registry.registerRaw(raw);
+  const skillEngine = new SkillEngine(registry);
+  const particles = new ParticleSystem();
+  const effects = new ElementEffects(document);
+  const bubble = new SpeechBubble(container);
+
+  /** Casts happen only once the runtime is fully up (set below). */
+  let autonomyArmed = false;
+
+  /**
+   * Cast skill `skillId` right now. Silent no-op when the skill is
+   * unknown, on cooldown, or the pet cannot cast (dragged / airborne)
+   * — a refused cast never burns the cooldown.
+   */
+  const performCast = (skillId: string): boolean => {
+    const def: SkillDef | null = skillEngine.canCast(skillId);
+    if (!def) return false;
+    // SPEC §2.5-style fallback: no sprite for the skill action → react.
+    const actionName = def.action in manifest.actions ? def.action : 'react';
+    if (!controller.castSkill(actionName, def.durationMs)) return false;
+    skillEngine.markCast(skillId);
+    const { body } = controller;
+    particles.burst(body.x, body.y - frameH / 2, def.particles);
+    // Element effects: classified elements whose rect comes within
+    // the skill's radius of the pet's anchor, capped for sanity.
+    const near = sensing.world().surfacesInRect({
+      x: body.x - def.radius,
+      y: body.y - def.radius,
+      width: def.radius * 2,
+      height: def.radius * 2,
+    });
+    const hit = new Set<Element>();
+    for (const surface of near) {
+      if (!surface.el || hit.size >= 6) continue;
+      const dx = Math.max(surface.x1 - body.x, 0, body.x - surface.x2);
+      const dy = Math.max(surface.top - body.y, 0, body.y - surface.bottom);
+      if (Math.hypot(dx, dy) > def.radius) continue;
+      if (hit.has(surface.el)) continue;
+      hit.add(surface.el);
+      effects.apply(surface.el, def.elementEffect.type, def.elementEffect.durationMs);
+    }
+    emit('skill', def.id);
+    return true;
+  };
+
+  /** Autonomous-cast chance per decision, by host frequency setting. */
+  const AUTONOMY_CHANCE = { low: 0.03, normal: 0.06, high: 0.12 } as const;
+
   const controller = new PetController({
     bounds: () => ({
       minX: halfWidth + 4,
@@ -156,10 +223,22 @@ function createRuntime(pack: PetPack, config: PagePetConfig, container: HTMLElem
     facing: -1,
     onSleep: () => emit('sleep'),
     onClick: () => emit('click'),
+    onDecision: () => {
+      // Rare autonomous casts (docs/DESIGN.md §6): the decision maker
+      // occasionally lets the skill layer claim the beat instead.
+      if (!autonomyArmed || config.enabledSkills === false) return false;
+      const chance = AUTONOMY_CHANCE[config.skillFrequency ?? 'normal'];
+      if (Math.random() >= chance) return false;
+      const castable = registry.randomCastable();
+      if (castable.length === 0) return false;
+      const picked = castable[Math.floor(Math.random() * castable.length)];
+      return performCast(picked.id);
+    },
     world: sensing.world(),
     size: { width: frameW, height: frameH },
   });
   sensing.start();
+  autonomyArmed = true;
 
   // Watch behavior: clicks anywhere on the page (capture phase) make
   // the pet face and approach the clicked element. Clicks on the pet
@@ -210,7 +289,7 @@ function createRuntime(pack: PetPack, config: PagePetConfig, container: HTMLElem
     controller.update(dtMs);
     const { body } = controller;
 
-    const actionName = resolveActionName(manifest, controller.state);
+    const actionName = resolveActionName(manifest, controller.actionName);
     if (actionName !== currentAction) {
       currentAction = actionName;
       animator = new Animator(manifest.actions[actionName]);
@@ -226,6 +305,13 @@ function createRuntime(pack: PetPack, config: PagePetConfig, container: HTMLElem
       flip: body.facing < 0,
     });
 
+    // Skill particles share the pet's canvas (docs/DESIGN.md §4).
+    particles.update(dtMs);
+    if (particles.aliveCount > 0) particles.draw(renderer.context);
+
+    // The speech bubble follows the pet's head.
+    bubble.update(dtMs, body.x, body.y - frameH);
+
     // Keep the hit box exactly over the drawn frame.
     hit.style.left = `${body.x - manifest.anchor.x * frameW}px`;
     hit.style.top = `${body.y - manifest.anchor.y * frameH}px`;
@@ -240,10 +326,20 @@ function createRuntime(pack: PetPack, config: PagePetConfig, container: HTMLElem
       interaction.destroy();
       document.removeEventListener('click', onDocumentClick, true);
       sensing.stop();
+      bubble.destroy();
+      effects.destroy();
+      particles.clear();
+      skillEngine.reset();
       hit.remove();
       renderer.destroy();
     },
     doAction: (action: string) => controller.doAction(action),
+    castSkill: (skillId: string) => {
+      performCast(skillId);
+    },
+    say: (text: string, durationMs?: number) => {
+      bubble.say(text, durationMs);
+    },
   };
 }
 
@@ -324,12 +420,26 @@ export function on(event: PagePetEvent, handler: PagePetEventHandler): () => voi
 
 /**
  * Ask the pet to perform an action, e.g. `do('sleep')` or `do('walk')`.
- * Any state the pet knows (idle/walk/run/sleep/fall/react) can be forced;
- * unknown names — and calls before the pet has started — are a silent
- * no-op. Richer commands (walkTo, skills) land in Stage 4 (P2).
+ * Any state the pet knows (idle/walk/run/sleep/fall/react) can be
+ * forced; `do('skill:<id>')` casts a skill (docs/SPEC.md §5), subject
+ * to its cooldown. Unknown names — and calls before the pet has
+ * started — are a silent no-op.
  */
 function doImpl(action: string, ..._args: unknown[]): void {
+  if (action.startsWith('skill:')) {
+    runtime?.castSkill(action.slice('skill:'.length));
+    return;
+  }
   runtime?.doAction(action);
 }
 
 export { doImpl as do };
+
+/**
+ * Show a speech bubble over the pet (docs/DESIGN.md §9). Messages
+ * queue (at most two waiting); each stays up for `durationMs`
+ * (default 2.5 s). Silent no-op before the pet has started.
+ */
+export function say(text: string, durationMs?: number): void {
+  runtime?.say(text, durationMs);
+}

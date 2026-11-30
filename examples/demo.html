@@ -75,6 +75,11 @@
         <button id="btn-sleep" type="button">Make the cat sleep</button>
         <button id="btn-toggle" type="button">Remove the cat</button>
       </div>
+
+      <div class="row">
+        <button id="btn-checkout" type="button">Simulate checkout success</button>
+      </div>
+      <p id="skill-status" aria-live="polite">Last skill: none yet</p>
       <p><strong>Tip:</strong> click the cat — or drag it and throw it across the screen.</p>
 
       <div class="card">
@@ -108,6 +113,16 @@
 
       document.getElementById('btn-sleep').addEventListener('click', function () {
         PagePet.do('sleep');
+      });
+
+      // Stage-4 linkage demo: a business event (checkout success) makes
+      // the pet celebrate — cast a skill and say something.
+      PagePet.on('skill', function (skillId) {
+        document.getElementById('skill-status').textContent = 'Last skill: ' + skillId;
+      });
+      document.getElementById('btn-checkout').addEventListener('click', function () {
+        PagePet.do('skill:sparkle');
+        PagePet.say('支付成功！');
       });
       var toggleBtn = document.getElementById('btn-toggle');
       toggleBtn.addEventListener('click', function () {
