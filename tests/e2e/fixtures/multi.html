@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>page-pet multi-pet fixture</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 24px;
+        line-height: 1.6;
+      }
+      .card {
+        width: 420px;
+        padding: 16px;
+        border: 1px solid #999;
+        border-radius: 8px;
+        background: #fdf6ec;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Multi-pet fixture</h1>
+    <p>
+      This page summons <strong>two</strong> default cats at once: the first lively, the
+      second lazy and slightly smaller. The test reads
+      <code>PagePet.getState()</code>, drags one cat next to the other, and watches them
+      interact.
+    </p>
+    <div class="card">
+      <strong>A card the pets may visit</strong>
+      <p>Nothing in this fixture is interactive on purpose; the test drives the pet API.</p>
+    </div>
+
+    <script src="../../../dist/page-pet.min.js"></script>
+    <script>
+      PagePet.init({
+        pets: [
+          { pet: 'default-cat', petUrl: '../../../pets/default-cat', personality: 'lively' },
+          { pet: 'default-cat', petUrl: '../../../pets/default-cat', personality: 'lazy', scale: 0.8 },
+        ],
+      });
+    </script>
+  </body>
+</html>

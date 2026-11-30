@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>page-pet 联动模板 · 博客</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 42rem; padding: 0 1rem 4rem; line-height: 1.9; }
+      #progress-track { position: fixed; top: 0; left: 0; right: 0; height: 4px; background: #eee; z-index: 10; }
+      #progress-fill { height: 100%; width: 0; background: #e8912d; }
+      /* 阅读进度标记：随进度沿右侧下移，是宠物要去围观的目标元素。 */
+      #progress-marker { position: fixed; right: 14px; top: 10%; width: 46px; height: 46px; border-radius: 50%; background: #fff3e0; border: 2px solid #e8912d; color: #b96a12; font-size: 12px; display: flex; align-items: center; justify-content: center; z-index: 9; }
+      article p { margin: 1.2em 0; }
+      .comment { border-top: 1px solid #ddd; padding: 0.5rem 0; }
+      button { font-size: 1rem; padding: 0.45rem 1rem; cursor: pointer; }
+      textarea { width: 100%; min-height: 70px; }
+      #pet-status { color: #555; }
+    </style>
+  </head>
+  <body>
+    <div id="progress-track"><div id="progress-fill"></div></div>
+    <div id="progress-marker">0%</div>
+
+    <article>
+      <h1>如何训练一只网页宠物</h1>
+      <p>（示例文章：内容足够长，可以滚动。滚动时右边的进度标记会跟着移动，宠物会跟过去看；读到 100% 时它会庆祝。）</p>
+      <p>第一，宠物需要知道页面上有什么。它会把按钮、卡片、标题都看成可以站立和围观的地方——页面不需要为它做任何改造。</p>
+      <p>第二，宠物需要有自己的节奏。它会散步、发呆、睡午觉，心情好时会跑起来，心情低落时会走到你的光标旁边求关注。</p>
+      <p>第三，宠物需要会庆祝。读者读完一篇文章、发表一条评论，都是值得它放一个小技能的时刻。</p>
+      <p>第四，宠物必须懂分寸：它不能弄坏宿主页面，不能挡住按钮，不能把任何数据发到网上。所有统计都只留在访客自己的浏览器里。</p>
+      <p>第五，宠物要有记性。它会记住自己常去的地方和读者常点的按钮，偶尔还会故地重游。</p>
+      <p>第六，宠物要有眼色。视频开始播放时它会凑过去看；表单提交成功时它会跟着高兴；价格标签会引起它的好奇心。</p>
+      <p>第七，宠物不能喧宾夺主。它存在的意义是陪伴阅读，而不是抢走注意力——所以它的表演总是短暂的，技能也带着冷却。</p>
+      <p>最后，宠物应当可以被关掉。一行 destroy()，页面恢复原样，不留任何痕迹。</p>
+      <p>读到这里，你已经接近文末了。再往下一点点，就是评论区和全文的终点。</p>
+    </article>
+
+    <section>
+      <h2>评论</h2>
+      <div id="comments"></div>
+      <form id="comment-form">
+        <p><textarea id="comment-text" placeholder="写下你的想法…"></textarea></p>
+        <p><button type="submit">发表评论</button></p>
+      </form>
+      <p id="pet-status" aria-live="polite">宠物动态：—</p>
+    </section>
+
+    <script src="../dist/page-pet.min.js"></script>
+    <script>
+      PagePet.init({ pet: 'default-cat', petUrl: '../pets/default-cat' });
+      PagePet.on('skill', function (id) {
+        document.getElementById('pet-status').textContent = '宠物动态：释放了技能 ' + id;
+      });
+
+      // 阅读进度：进度条 + 标记位置；每跨过一个 25% 里程碑，把宠物喊到标记旁；
+      // 读到 100% 时庆祝一次。
+      var marker = document.getElementById('progress-marker');
+      var fill = document.getElementById('progress-fill');
+      var nextMilestone = 25;
+      var celebrated = false;
+      function onScroll() {
+        var max = document.documentElement.scrollHeight - window.innerHeight;
+        var progress = max > 0 ? Math.min(1, window.scrollY / max) : 1;
+        var pct = Math.round(progress * 100);
+        fill.style.width = pct + '%';
+        marker.textContent = pct + '%';
+        marker.style.top = 10 + progress * 70 + '%';
+        if (pct >= nextMilestone && pct < 100) {
+          nextMilestone += 25;
+          marker.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        }
+        if (progress >= 1 && !celebrated) {
+          celebrated = true;
+          PagePet.do('react');
+          PagePet.say('读完啦，辛苦了！');
+        }
+      }
+      window.addEventListener('scroll', onScroll, { passive: true });
+      onScroll();
+
+      // 评论发表成功 → 宠物庆祝。
+      document.getElementById('comment-form').addEventListener('submit', function (event) {
+        event.preventDefault();
+        var text = document.getElementById('comment-text').value.trim();
+        if (!text) return;
+        var item = document.createElement('div');
+        item.className = 'comment';
+        item.textContent = text;
+        document.getElementById('comments').appendChild(item);
+        document.getElementById('comment-text').value = '';
+        PagePet.do('skill:sparkle');
+        PagePet.say('评论发表成功！');
+      });
+    </script>
+  </body>
+</html>

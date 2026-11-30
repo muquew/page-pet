@@ -16,12 +16,12 @@ page-pet 是一个**零改造接入**的网页宠物引擎。宿主网站不需�
 - **框架无关**：React / Vue / 原生 HTML 页面通吃，样式与逻辑通过 Shadow DOM 与宿主隔离
 - **形象可替换**：宠物是标准资产包（manifest + 精灵图集），引擎与形象互不绑定
 
-## 快速接入（规划中的 API，尚未发布）
+## 快速接入
 
 一行 script：
 
 ```html
-<script src="https://cdn.example.com/page-pet@0.1.0/dist/page-pet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/page-pet@0.9.0/dist/page-pet.slim.min.js"></script>
 <script>
   PagePet.init({ pet: 'default-cat' });
 </script>
@@ -39,9 +39,13 @@ import { init } from 'page-pet';
 init({ pet: 'default-cat' });
 ```
 
+## 分发
+
+引擎有多种等价接入方式：CDN 一行 script（slim 版 gzip 29.4 KB，带 SRI）、npm 包、React/Vue 组件封装、WordPress 插件、远程配置的托管模式；宠物包（二进制素材）走独立分发通道，不依赖 git 仓库。全部渠道、SRI 哈希与发布校验流程见 [分发](docs/DISTRIBUTION.md)；体积与长任务的实测数据见 [性能报告](docs/PERFORMANCE.md)；零上报的隐私立场见 [隐私审计](docs/PRIVACY.md)。
+
 ## 当前状态
 
-📐 **设计阶段**：项目文档集已建立，正在评审中，尚未开始编码。开发步骤见 [路线图](docs/ROADMAP.md)。
+🚧 **v0.9.0**：引擎、行为、技能、多宠物、四种渲染器、宠物工坊、配置面板与全部分发渠道均已建成并通过测试（单元 340+ 项、端到端 30+ 条）。开发步骤见 [路线图](docs/ROADMAP.md)。
 
 ## 文档索引
 
@@ -52,6 +56,10 @@ init({ pet: 'default-cat' });
 | [规范](docs/SPEC.md) | 仓库目录结构、宠物资产包格式、动作词表、宿主配置与技能定义 |
 | [竞品调研](docs/LANDSCAPE.md) | 现有同类工作（看板娘、Shimeji、VS Code Pets 等）与差异化定位 |
 | [开发路线图](docs/ROADMAP.md) | 开发阶段划分、每阶段交付物与验收标准、日常协作流程 |
+| [创作者工具](docs/WORKSHOP.md) | 宠物工坊（一张图生成宠物包）、独立校验器与预览器的使用说明 |
+| [分发](docs/DISTRIBUTION.md) | npm/CDN（SRI）/React/Vue 封装/WordPress 插件/托管版/宠物包独立通道 |
+| [性能报告](docs/PERFORMANCE.md) | 包体积预算与重型页面长任务/帧率实测（`pnpm perf` 生成） |
+| [隐私审计](docs/PRIVACY.md) | 引擎存什么、读什么、绝不做什么，与代码逐条对照 |
 | [贡献指南](CONTRIBUTING.md) | 分支策略、提交规范、PR 流程、计划工具链 |
 | [变更日志](CHANGELOG.md) | 版本变更记录（Keep a Changelog 格式） |
 | [安全政策](SECURITY.md) | 漏洞报告方式与安全立场 |

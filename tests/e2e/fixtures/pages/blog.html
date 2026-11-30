@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Field notes — a blog article page</title>
+    <style>
+      body { font-family: Georgia, serif; margin: 0; color: #222; line-height: 1.75; }
+      .site-nav { display: flex; gap: 1.5rem; padding: 14px 28px; border-bottom: 1px solid #e3e3e3; font-family: system-ui, sans-serif; }
+      .site-nav a { color: #333; text-decoration: none; font-weight: 600; }
+      .layout { display: flex; gap: 2rem; max-width: 1060px; margin: 0 auto; padding: 24px 20px 80px; }
+      article { flex: 1 1 auto; max-width: 640px; }
+      article h1 { font-size: 2rem; line-height: 1.25; }
+      .meta { color: #777; font-family: system-ui, sans-serif; font-size: 0.9rem; }
+      .hero-card { border: 1px solid #ddd; border-radius: 10px; background: #fdf6ec; padding: 18px; margin: 20px 0; }
+      aside { flex: 0 0 240px; font-family: system-ui, sans-serif; }
+      .side-card { border: 1px solid #ddd; border-radius: 10px; background: #f7f9fc; padding: 14px; margin-bottom: 16px; }
+      button { font-size: 0.95rem; padding: 0.45rem 1rem; cursor: pointer; }
+      .tall { height: 500px; }
+    </style>
+  </head>
+  <body>
+    <nav class="site-nav">
+      <a href="#">Field Notes</a><a href="#">Essays</a><a href="#">Photos</a><a href="#">About</a>
+    </nav>
+    <div class="layout">
+      <article>
+        <h1>Walking the ridge line at dawn</h1>
+        <p class="meta">By A. Walker · March 12 · 6 min read</p>
+        <div class="hero-card" data-battery="platform">
+          <strong>Trip summary</strong>
+          <p>Distance 14.2 km · Ascent 860 m · Weather clear, wind light from the west.</p>
+        </div>
+        <p>
+          <button type="button" data-battery="button" id="like-btn">Like this post</button>
+          <span id="like-count">128 likes</span>
+        </p>
+        <p>The trail begins where the bus route ends, at a gravel turnout below the pines. For the first hour the path is gentle, following the creek through alder and fern while the valley is still in shadow.</p>
+        <p>Above the treeline the ridge narrows. There is a short scramble over loose rock, then the summit cairn, then the long grassy descent that makes the whole loop worthwhile.</p>
+        <div class="tall"></div>
+        <p>By the time we reached the lower meadows the light had turned gold and the creek was loud with meltwater. We cooked rice on the little stove and said very little.</p>
+      </article>
+      <aside>
+        <div class="side-card"><strong>About the author</strong><p>Trail runner, amateur cartographer, keeper of too many notebooks.</p></div>
+        <div class="side-card"><strong>More essays</strong><p>· Winter in the north valley<br />· A field guide to cairns<br />· Packing light, eating well</p></div>
+      </aside>
+    </div>
+    <script src="../../../../dist/page-pet.min.js"></script>
+    <script>
+      PagePet.init({ pet: 'default-cat', petUrl: '../../../../pets/default-cat' });
+      document.getElementById('like-btn').addEventListener('click', function () {
+        document.getElementById('like-count').textContent = '129 likes';
+      });
+    </script>
+  </body>
+</html>

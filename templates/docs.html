@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>page-pet 联动模板 · 文档站</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 44rem; padding: 0 1rem; line-height: 1.6; }
+      input[type="search"] { font-size: 1rem; padding: 0.5rem; width: 70%; }
+      button { font-size: 1rem; padding: 0.5rem 1rem; cursor: pointer; }
+      .result { border: 1px solid #ddd; border-radius: 8px; padding: 0.75rem 1rem; margin: 0.75rem 0; }
+      .result h3 { margin: 0 0 0.25rem; }
+      .result p { margin: 0; color: #555; }
+      pre { background: #f6f7f9; border: 1px solid #e2e4ea; border-radius: 8px; padding: 1rem; overflow-x: auto; }
+      #pet-status { color: #555; }
+    </style>
+  </head>
+  <body>
+    <h1>示例文档站</h1>
+
+    <form id="search-form">
+      <input id="search-input" type="search" placeholder="搜索文档，例如：安装" aria-label="搜索文档" />
+      <button type="submit">搜索</button>
+    </form>
+    <div id="results"></div>
+
+    <h2>快速开始</h2>
+    <pre><code id="install-code">npm install page-pet</code></pre>
+    <p><button id="copy-code" type="button">复制安装命令</button></p>
+    <p id="pet-status" aria-live="polite">宠物动态：—</p>
+    <p>
+      联动点：搜索出结果后，宠物会走到第一条结果旁；点「复制安装命令」后宠物会反应并说话。
+      接入方式见同目录 docs.md。
+    </p>
+
+    <script src="../dist/page-pet.min.js"></script>
+    <script>
+      PagePet.init({ pet: 'default-cat', petUrl: '../pets/default-cat' });
+      PagePet.on('skill', function (id) {
+        document.getElementById('pet-status').textContent = '宠物动态：释放了技能 ' + id;
+      });
+
+      var DOCS = [
+        { title: '安装', body: '用 npm 或一行 script 标签把宠物加进任何页面。' },
+        { title: '配置', body: 'init 配置：禁区、性格、技能频率与多宠物。' },
+        { title: '技能', body: '技能是数据不是代码：写一份定义即可新增。' },
+      ];
+
+      // 搜索出结果 → 把宠物领到第一条结果旁（合成 click 围观模式）。
+      document.getElementById('search-form').addEventListener('submit', function (event) {
+        event.preventDefault();
+        var box = document.getElementById('results');
+        box.replaceChildren();
+        DOCS.forEach(function (doc) {
+          var item = document.createElement('div');
+          item.className = 'result';
+          var h = document.createElement('h3');
+          h.textContent = doc.title;
+          var p = document.createElement('p');
+          p.textContent = doc.body;
+          item.append(h, p);
+          box.appendChild(item);
+        });
+        var first = box.querySelector('.result');
+        if (first) {
+          // 等一等再喊宠物：目标要先进感知表（DOM 变化后约 150 ms 重建），
+          // 且提交表单会让宠物先庆祝/放一个技能（约 1 秒），期间它不接受围观。
+          setTimeout(function () {
+            first.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          }, 1200);
+        }
+      });
+
+      // 复制代码 → 宠物反应 + 说话。
+      document.getElementById('copy-code').addEventListener('click', function () {
+        var text = document.getElementById('install-code').textContent;
+        if (navigator.clipboard) navigator.clipboard.writeText(text).catch(function () {});
+        PagePet.do('react');
+        PagePet.say('代码已复制');
+      });
+    </script>
+  </body>
+</html>

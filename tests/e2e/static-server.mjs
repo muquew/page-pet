@@ -16,6 +16,7 @@ const MIME = {
   '.json': 'application/json',
   '.webp': 'image/webp',
   '.png': 'image/png',
+  '.svg': 'image/svg+xml',
   '.css': 'text/css',
   '.map': 'application/json',
 };

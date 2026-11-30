@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>page-pet 预览器 · 资产包试跑</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: system-ui, sans-serif;
+        min-height: 100vh;
+      }
+      body[data-bg='white'] {
+        background: #ffffff;
+        color: #26221c;
+      }
+      body[data-bg='dark'] {
+        background: #1d1d20;
+        color: #eee9df;
+      }
+      body[data-bg='checker'] {
+        background: repeating-conic-gradient(#e8e8e8 0% 25%, #ffffff 0% 50%) 0 0 / 20px 20px;
+        color: #26221c;
+      }
+      main {
+        max-width: 880px;
+        margin: 0 auto;
+        padding: 24px 16px 200px;
+      }
+      .card {
+        background: rgba(255, 255, 255, 0.92);
+        color: #26221c;
+        border: 1px solid #ddd6c8;
+        border-radius: 10px;
+        padding: 16px 20px;
+        margin-bottom: 14px;
+      }
+      h1 {
+        font-size: 20px;
+      }
+      h2 {
+        font-size: 15px;
+        margin-top: 0;
+      }
+      button {
+        padding: 6px 12px;
+        font-size: 13px;
+        margin: 4px 6px 4px 0;
+        cursor: pointer;
+      }
+      input[type='text'] {
+        padding: 6px 8px;
+        font-size: 13px;
+        width: 380px;
+      }
+      table {
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      td {
+        padding: 2px 14px 2px 0;
+        vertical-align: top;
+      }
+      td:first-child {
+        color: #6d675c;
+        white-space: nowrap;
+      }
+      #status {
+        display: block;
+        margin-top: 8px;
+      }
+      pre {
+        font-size: 12px;
+        white-space: pre-wrap;
+        word-break: break-all;
+        max-height: 220px;
+        overflow: auto;
+        background: #f4f1ea;
+        padding: 10px;
+        border-radius: 6px;
+      }
+      .ok {
+        color: #1d7a2f;
+      }
+      .bad {
+        color: #b3261e;
+      }
+    </style>
+  </head>
+  <body data-bg="white">
+    <main>
+      <h1>宠物包预览器</h1>
+      <section class="card">
+        <label>
+          资产包地址（文件夹 URL，需含 pet.json）：
+          <input id="pack-url" type="text" />
+        </label>
+        <button id="load" type="button">加载</button>
+        <span id="status">尚未加载。</span>
+        <div>
+          背景：
+          <button type="button" data-bg-btn="white">白色</button>
+          <button type="button" data-bg-btn="dark">深色</button>
+          <button type="button" data-bg-btn="checker">棋盘格（看透明边缘）</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>动作试播（用真实引擎驱动）</h2>
+        <div id="actions"><span class="muted">加载资产包后这里会出现动作按钮。</span></div>
+      </section>
+
+      <section class="card">
+        <h2>pet.json 解析结果</h2>
+        <div id="manifest"><span>—</span></div>
+      </section>
+
+      <section class="card">
+        <h2>引擎日志 / 校验问题</h2>
+        <pre id="log">（引擎与本页的警告、错误会出现在这里）</pre>
+      </section>
+    </main>
+
+    <script src="../../dist/page-pet.min.js"></script>
+    <script>
+      const params = new URLSearchParams(location.search);
+      const packInput = document.getElementById('pack-url');
+      const statusEl = document.getElementById('status');
+      const manifestEl = document.getElementById('manifest');
+      const actionsEl = document.getElementById('actions');
+      const logEl = document.getElementById('log');
+      const initialPack = params.get('pack') || '../../pets/default-cat';
+      packInput.value = initialPack;
+      if (params.get('bg')) document.body.dataset.bg = params.get('bg');
+
+      const logLines = [];
+      function log(kind, args) {
+        const line =
+          `[${kind}] ` + args.map((a) => (a instanceof Error ? a.message : String(a))).join(' ');
+        logLines.push(line);
+        logEl.textContent = logLines.slice(-40).join('\n');
+      }
+      for (const kind of ['warn', 'error']) {
+        const original = console[kind].bind(console);
+        console[kind] = (...args) => {
+          log(kind, args);
+          original(...args);
+        };
+      }
+      window.addEventListener('error', (e) => log('error', [e.message]));
+
+      document.querySelectorAll('[data-bg-btn]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.body.dataset.bg = btn.dataset.bgBtn;
+        });
+      });
+
+      function field(label, value) {
+        return `<tr><td>${label}</td><td>${value ?? '—'}</td></tr>`;
+      }
+
+      function renderManifest(manifest) {
+        const actionRows = Object.entries(manifest.actions ?? {})
+          .map(([name, def]) => `${name}（${def.frames} 帧 @ ${def.fps}fps）`)
+          .join('、');
+        manifestEl.innerHTML =
+          '<table>' +
+          field('id', manifest.id) +
+          field('name', manifest.name) +
+          field('version', manifest.version) +
+          field('author', manifest.author) +
+          field('renderer', manifest.renderer ?? 'sprite') +
+          field('帧尺寸', `${manifest.frameWidth} × ${manifest.frameHeight}`) +
+          field('anchor', JSON.stringify(manifest.anchor)) +
+          field('动作', actionRows || '（无，puppet/live2d 包）') +
+          '</table>';
+      }
+
+      function renderActions(manifest) {
+        actionsEl.innerHTML = '';
+        const skills = new Map((manifest.skills ?? []).map((s) => [s.action, s.id]));
+        for (const name of Object.keys(manifest.actions ?? {})) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = name;
+          btn.addEventListener('click', () => {
+            if (name.startsWith('skill-') && skills.has(name)) {
+              window.PagePet.do(`skill:${skills.get(name)}`);
+            } else {
+              window.PagePet.do(name);
+            }
+          });
+          actionsEl.appendChild(btn);
+        }
+        if (!actionsEl.children.length) {
+          actionsEl.textContent = '这个包没有条带动作（puppet/live2d 的动作由引擎姿态系统生成）。';
+        }
+      }
+
+      async function loadPack() {
+        const packUrl = packInput.value.trim();
+        document.body.dataset.petStarted = '';
+        statusEl.textContent = '加载中…';
+        statusEl.className = '';
+        let manifest = null;
+        try {
+          const res = await fetch(`${packUrl.replace(/\/+$/, '')}/pet.json`);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          manifest = await res.json();
+          renderManifest(manifest);
+          renderActions(manifest);
+        } catch (err) {
+          manifestEl.innerHTML = `<span class="bad">pet.json 读取失败：${err.message}</span>`;
+          log('error', [`preview: cannot read pet.json at ${packUrl}:`, err]);
+        }
+
+        try {
+          window.PagePet.destroy();
+        } catch {
+          /* nothing running yet */
+        }
+        window.PagePet.init({ pet: manifest?.id ?? 'pet', petUrl: packUrl });
+
+        // The engine starts silently by design; observe the hit box.
+        const deadline = Date.now() + 6000;
+        const poll = () => {
+          const hit = document
+            .querySelector('web-pet')
+            ?.shadowRoot?.querySelector('[data-page-pet-hit]');
+          if (hit) {
+            document.body.dataset.petStarted = 'true';
+            statusEl.textContent = '宠物已启动，在页面上找找它（通常在右下角或元素上）。';
+            statusEl.className = 'ok';
+          } else if (Date.now() < deadline) {
+            setTimeout(poll, 250);
+          } else {
+            document.body.dataset.petStarted = 'false';
+            statusEl.textContent =
+              '宠物没有启动——引擎对坏包是静默失败的，看下面日志，并用校验器查这个包。';
+            statusEl.className = 'bad';
+          }
+        };
+        poll();
+      }
+
+      document.getElementById('load').addEventListener('click', loadPack);
+      loadPack();
+    </script>
+  </body>
+</html>

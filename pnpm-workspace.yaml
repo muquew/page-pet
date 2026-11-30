@@ -1,3 +1,6 @@
+packages:
+  - 'packages/*'
+
 # Dependencies whose install (build) scripts are allowed to run.
 # esbuild needs its postinstall to link the platform binary Vite relies on.
 allowBuilds:

@@ -97,6 +97,9 @@ describe('built-in skills coverage', () => {
       new Set(['spark', 'petal', 'star', 'bubble', 'arc', 'fire', 'snow', 'rainbow']),
     );
     const effects = new Set(BUILTIN_SKILLS.map((d) => d.elementEffect.type));
+    // 'none' is the absence of an effect (the steam combo result), not
+    // an effect type this coverage check is about.
+    effects.delete('none');
     expect(effects).toEqual(
       new Set(['shake', 'glow', 'flip', 'bounce', 'scatter', 'tilt', 'shatter']),
     );

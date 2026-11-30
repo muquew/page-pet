@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>page-pet live2d fallback fixture</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: system-ui, sans-serif;
+        background: #f7f5f0;
+      }
+      main {
+        padding: 24px;
+        max-width: 760px;
+      }
+      .card {
+        background: #fff;
+        border: 1px solid #ddd6c8;
+        border-radius: 10px;
+        padding: 20px;
+        margin-bottom: 16px;
+      }
+      .floor {
+        height: 420px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section class="card">
+        <h2>Live2D fallback</h2>
+        <p>The live2d cat below points at a core script that does not exist; it must be skipped quietly while the sprite cat still appears.</p>
+        <button type="button">A button</button>
+      </section>
+      <div class="floor"></div>
+    </main>
+    <script src="../../../dist/page-pet.min.js"></script>
+    <script>
+      window.PagePet.init({
+        // Deliberately bogus: the core script 404s, so the live2d pet
+        // must fall back to not starting — without breaking the page
+        // or the other pet.
+        live2dCoreUrl: 'http://127.0.0.1:8931/does-not-exist.js',
+        pets: [
+          { pet: 'live2d-cat', petUrl: '../../../pets/live2d-cat' },
+          { pet: 'default-cat', petUrl: '../../../pets/default-cat' },
+        ],
+      });
+    </script>
+  </body>
+</html>

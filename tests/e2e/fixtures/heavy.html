@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Heavy page fixture (1500 elements)</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; }
+      .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+      .card { border: 1px solid #ccc; border-radius: 8px; padding: 10px; background: #faf7f0; }
+      .card h3 { margin: 0 0 6px; font-size: 15px; }
+      .card p { margin: 0 0 8px; font-size: 13px; color: #444; }
+      .thumb { height: 54px; border-radius: 4px; background: linear-gradient(135deg, #f6c453, #f08a24); margin-bottom: 8px; }
+    </style>
+  </head>
+  <body>
+    <h1>Heavy page — performance fixture</h1>
+    <p id="summary">Generating elements…</p>
+    <main class="grid" id="grid"></main>
+    <script>
+      // A page weight representative of a content-heavy site: 250 cards
+      // × 6 elements each = 1500 elements for the pet to sense.
+      const grid = document.getElementById('grid');
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < 250; i++) {
+        const card = document.createElement('article');
+        card.className = 'card';
+        const thumb = document.createElement('div');
+        thumb.className = 'thumb';
+        const h = document.createElement('h3');
+        h.textContent = 'Card ' + (i + 1);
+        const p = document.createElement('p');
+        p.textContent = 'A paragraph of text for card ' + (i + 1) + ' to give the scanner something to classify.';
+        const price = document.createElement('span');
+        price.textContent = '¥' + (99 + i);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = 'Buy ' + (i + 1);
+        card.append(thumb, h, p, price, btn);
+        frag.appendChild(card);
+      }
+      grid.appendChild(frag);
+      document.getElementById('summary').textContent =
+        'Elements on page: ' + document.querySelectorAll('*').length;
+    </script>
+    <script src="../../../dist/page-pet.slim.min.js"></script>
+    <script>
+      if (new URLSearchParams(location.search).has('pet')) {
+        PagePet.init({ pet: 'default-cat' });
+      }
+    </script>
+  </body>
+</html>

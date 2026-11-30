@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>page-pet SPA route-change fixture</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 0;
+        line-height: 1.6;
+      }
+      header {
+        padding: 12px 20px;
+        border-bottom: 1px solid #ddd;
+      }
+      #goto-b {
+        font-size: 1rem;
+        padding: 0.4rem 1rem;
+        cursor: pointer;
+        margin-left: 16px;
+      }
+      /* Route A card: doc x 100..500, y ~190..350 */
+      #card-a {
+        margin: 110px 0 0 100px;
+        width: 400px;
+        height: 160px;
+        border: 1px solid #999;
+        border-radius: 8px;
+        background: #eef4ff;
+        padding: 12px;
+        box-sizing: border-box;
+      }
+      /* Route B card: doc x 450..830, y ~330..480 */
+      #card-b {
+        margin: 250px 0 0 450px;
+        width: 380px;
+        height: 150px;
+        border: 1px solid #999;
+        border-radius: 8px;
+        background: #fff4e5;
+        padding: 12px;
+        box-sizing: border-box;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>SPA fixture</strong>
+      <button id="goto-b" type="button">Open route B</button>
+    </header>
+
+    <main id="view">
+      <div id="card-a">
+        <strong>Route A card</strong>
+        <p>The pet stands here first. Navigating swaps this whole view.</p>
+      </div>
+    </main>
+
+    <script src="../../../dist/page-pet.min.js"></script>
+    <script>
+      PagePet.init({ pet: 'default-cat', petUrl: '../../../pets/default-cat' });
+      // SPA-style navigation: pushState + wholesale DOM replacement of
+      // the view (route A's card leaves the document entirely).
+      document.getElementById('goto-b').addEventListener('click', function () {
+        history.pushState({}, '', '#route-b');
+        document.getElementById('view').innerHTML =
+          '<div id="card-b"><strong>Route B card</strong>' +
+          '<p>A brand new platform on a brand new route.</p></div>';
+      });
+    </script>
+  </body>
+</html>

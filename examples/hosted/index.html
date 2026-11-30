@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>page-pet hosted edition example</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; }
+      .card { border: 1px solid #ccc; border-radius: 8px; padding: 12px; max-width: 420px; background: #faf7f0; }
+      code { background: #eee; padding: 0 4px; border-radius: 3px; }
+    </style>
+  </head>
+  <body>
+    <h1>Hosted edition example</h1>
+    <p>
+      This page starts the pet through <code>loader.js</code>: it fetches a JSON config
+      (default: <code>config.json</code> next to this page — a lazy personality at scale 1.5),
+      merges it over inline defaults, and calls <code>PagePet.init()</code>. Try
+      <code>?config=missing.json</code> to watch it fall back silently to the defaults.
+      See the README in this folder for the pattern and rollback story.
+    </p>
+    <article class="card">
+      <h2>A card the pet may visit</h2>
+      <p>The remote config made this pet lazy and 1.5× — it should mostly nap in the corner.</p>
+    </article>
+    <script src="../../dist/page-pet.slim.min.js"></script>
+    <script src="./loader.js"></script>
+    <script>
+      const configUrl = new URLSearchParams(location.search).get('config') ?? 'config.json';
+      PagePetHosted.load(configUrl, { pet: 'default-cat' });
+    </script>
+  </body>
+</html>

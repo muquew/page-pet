@@ -46,8 +46,8 @@ const DEFAULT_DEBOUNCE_MS = 150;
 export class SensingEngine {
   private readonly provider: GeometryProvider;
   private readonly maxCandidates: number;
-  private readonly petWidthPx: number;
-  private readonly petHeightPx: number;
+  private petWidthPx: number;
+  private petHeightPx: number;
   private readonly debounceMs: number;
   private readonly forbiddenZones?: () => Rect[];
   private readonly onTableChange?: (table: GeometryTable) => void;
@@ -76,6 +76,18 @@ export class SensingEngine {
 
   get table(): GeometryTable {
     return this.currentTable;
+  }
+
+  /**
+   * Update the pet frame size the geometry table is built for (the
+   * config panel's scale slider, hot-applied). Rescans immediately
+   * when the engine is live so platform width/climb gates follow.
+   */
+  setPetSize(widthPx: number, heightPx: number): void {
+    if (widthPx === this.petWidthPx && heightPx === this.petHeightPx) return;
+    this.petWidthPx = widthPx;
+    this.petHeightPx = heightPx;
+    if (this.listening) this.scan();
   }
 
   /** Rebuild the geometry table from the document right now. */
@@ -136,6 +148,10 @@ export class SensingEngine {
 
   /** Scan now and keep the table fresh via observers until stop(). */
   start(): void {
+    // Providers watching auxiliary documents (same-origin iframes)
+    // report their changes through here; the top document's own
+    // observers below cannot see inside frames.
+    this.provider.setOnExternalChange?.(() => this.scheduleRebuild());
     this.scan();
     if (this.listening || typeof window === 'undefined') return;
     this.listening = true;
@@ -158,6 +174,7 @@ export class SensingEngine {
   }
 
   stop(): void {
+    this.provider.setOnExternalChange?.(null);
     this.mutationObserver?.disconnect();
     this.mutationObserver = null;
     this.resizeObserver?.disconnect();

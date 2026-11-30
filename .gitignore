@@ -6,3 +6,6 @@ test-results
 playwright-report
 test-results/
 playwright-report/
+
+# WordPress plugin generated assets (scripts/build-wordpress.mjs)
+wordpress/page-pet/assets/

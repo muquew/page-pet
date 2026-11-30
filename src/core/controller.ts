@@ -100,6 +100,15 @@ export interface PetControllerOptions {
   favoriteSpot?: () => WatchTarget | null;
   /** Fired when the pet starts standing on a new element surface. */
   onStand?: (surfaceId: number) => void;
+  /**
+   * Reduced-motion calm mode (docs/SPEC.md §4, `respectReducedMotion`):
+   * while this returns true the pet stays at its anchor — no autonomous
+   * roaming, no autonomous skill casts, no click/video watching, no
+   * price curiosity or cursor seeking. Direct host commands (`do`,
+   * `do('skill:…')`) and pointer interaction (click, drag) still work.
+   * Read live, so an OS preference change applies immediately.
+   */
+  calm?: () => boolean;
 }
 
 /**
@@ -219,6 +228,10 @@ const MEDIA_WATCH_DEFAULT_MS = 30_000;
 /** Chance per watch cycle to react instead of idly watching. */
 const MEDIA_WATCH_REACT_CHANCE = 0.35;
 
+// -- Social behavior (multi-pet coordinator) ------------------------------
+/** How long a co-sleep (lying down next to a sleeping pet) lasts, ms. */
+const CO_SLEEP_MS = 10_000;
+
 /** Payload carried by goals that end in a media watch. */
 interface MediaGoal {
   faceX: number;
@@ -228,7 +241,7 @@ interface MediaGoal {
 /** Multi-frame goal the controller is pursuing (platform trip / watch). */
 type Goal =
   | { type: 'platform'; surfaceId: number; finalX?: number; thenReact: boolean; media?: MediaGoal }
-  | { type: 'point'; thenReact: boolean; media?: MediaGoal };
+  | { type: 'point'; thenReact: boolean; thenSleep?: boolean; media?: MediaGoal };
 
 /** The P0 world: nothing but the viewport floor. */
 function floorWorld(bounds: () => WorldBounds): SurfaceWorld {
@@ -262,17 +275,18 @@ export class PetController {
   private readonly decider: DecisionMaker;
   private readonly boundsFn: () => WorldBounds;
   private readonly world: SurfaceWorld;
-  private readonly size: { width: number; height: number };
+  private size: { width: number; height: number };
   private readonly onSleep?: () => void;
   private readonly onClick?: () => void;
   private readonly onDecision?: () => boolean;
   private readonly onPriceCuriosity?: () => WatchTarget | null;
+  private readonly calmFn?: () => boolean;
   private readonly memory?: MemoryHooks;
   private readonly lastPointerFn?: () => PointerPoint | null;
   private readonly favoriteSpotFn?: () => WatchTarget | null;
   private readonly onStand?: (surfaceId: number) => void;
   /** Tallest rise this pet will climb, from its bravery (px). */
-  private readonly maxClimbRise: number;
+  private maxClimbRise: number;
   private readonly rng: () => number;
   /** Scroll tracker, when a scroll source was provided. */
   private readonly tracker: ScrollTracker | null;
@@ -328,6 +342,7 @@ export class PetController {
     this.onClick = options.onClick;
     this.onDecision = options.onDecision;
     this.onPriceCuriosity = options.onPriceCuriosity;
+    this.calmFn = options.calm;
     this.memory = options.memory;
     this.lastPointerFn = options.lastPointer;
     this.favoriteSpotFn = options.favoriteSpot;
@@ -366,6 +381,7 @@ export class PetController {
       personality: this.personality,
       vitals: () => this.vitals.snapshot,
       currentX: () => this.body.x,
+      calm: options.calm,
       memoryBonus: (option) =>
         option.memoryKey ? (this.memory?.bonusFor?.(option.memoryKey) ?? 0) : 0,
       favoritePlatform: (options) => {
@@ -401,6 +417,27 @@ export class PetController {
   /** Nudge the mood meter up (host interactions: say(), skill casts). */
   boostMood(amount: number): void {
     this.vitals.boostMood(amount);
+  }
+
+  /**
+   * Hot-swap the personality (config panel sliders): the resolved
+   * parameters are mutated in place, so the decision maker — which
+   * holds the same object — picks the new values up at its next
+   * decision, and the bravery-derived climb cap is recomputed. No
+   * restart, no state reset.
+   */
+  setPersonality(input: PersonalityInput): void {
+    const resolved = resolvePersonality(input);
+    this.personality.activity = resolved.activity;
+    this.personality.curiosity = resolved.curiosity;
+    this.personality.sleepiness = resolved.sleepiness;
+    this.personality.bravery = resolved.bravery;
+    this.maxClimbRise = maxClimbRisePx(this.personality);
+  }
+
+  /** Hot-resize the pet's frame (config panel scale slider). */
+  setSize(width: number, height: number): void {
+    this.size = { width, height };
   }
 
   /**
@@ -632,6 +669,8 @@ export class PetController {
    * walks there, climbs if needed, stands on it and reacts.
    */
   watch(target: WatchTarget): void {
+    // Calm mode (reduced motion): the pet does not travel to watch.
+    if (this.calmFn?.()) return;
     // Never interrupt a skill cast or an edge cling.
     if (this.machine.state === 'dragged' || this.machine.state === 'skill' || this.cling) return;
     this.pendingFavorite = null;
@@ -710,6 +749,8 @@ export class PetController {
    * or a skill cast.
    */
   watchMedia(target: MediaWatchTarget): void {
+    // Calm mode (reduced motion): no travelling to a viewing spot.
+    if (this.calmFn?.()) return;
     const state = this.machine.state;
     if (state === 'dragged' || state === 'fall' || state === 'climb' || state === 'skill') return;
     if (this.cling) return;
@@ -791,6 +832,118 @@ export class PetController {
     this.behaviorLeftMs = REACT_MS;
   }
 
+  // -- Social behavior (driven by the multi-pet coordinator) ------------
+
+  /** Face toward anchor x (no-op when already facing it). */
+  faceToward(x: number): void {
+    if (x > this.body.x) this.body.facing = 1;
+    else if (x < this.body.x) this.body.facing = -1;
+  }
+
+  /**
+   * Whether the pet may take part in a social interaction right now:
+   * grounded, not held, not falling/climbing/clinging, not mid-cast
+   * and not settled into a media watch.
+   */
+  private canSocialize(): boolean {
+    const s = this.machine.state;
+    return (
+      this.body.grounded &&
+      !this.cling &&
+      !this.mediaWatch &&
+      s !== 'dragged' &&
+      s !== 'fall' &&
+      s !== 'climb' &&
+      s !== 'skill'
+    );
+  }
+
+  /** Clamp a social target x to the current surface / roaming bounds. */
+  private socialTargetX(x: number): number {
+    if (this.standingId !== null) {
+      const surface = this.world.surfaceForElement(this.standingId);
+      if (surface) return this.clampToSurface(x, surface);
+    }
+    const b = this.boundsFn();
+    return Math.min(Math.max(x, b.minX), b.maxX);
+  }
+
+  /**
+   * Chase: walk (or run) to anchor x on the current surface/floor and
+   * react on arrival. Returns false when the pet cannot comply now
+   * (held, airborne, climbing, casting, watching media, or asleep).
+   */
+  chasePoint(x: number, run: boolean): boolean {
+    if (!this.canSocialize() || this.machine.state === 'sleep') return false;
+    this.pendingFavorite = null;
+    this.goal = { type: 'point', thenReact: true };
+    this.targetX = this.socialTargetX(x);
+    this.machine.set(run ? 'run' : 'walk');
+    this.behaviorLeftMs = Infinity;
+    return true;
+  }
+
+  /**
+   * Flee: run to anchor x (a point away from a pursuer) and resume
+   * normal decisions on arrival — no triumphant react at the end.
+   * Same refusal rules as {@link chasePoint}.
+   */
+  fleePoint(x: number): boolean {
+    if (!this.canSocialize() || this.machine.state === 'sleep') return false;
+    this.pendingFavorite = null;
+    this.goal = { type: 'point', thenReact: false };
+    this.targetX = this.socialTargetX(x);
+    this.machine.set('run');
+    this.behaviorLeftMs = Infinity;
+    return true;
+  }
+
+  /**
+   * Co-sleep: lie down at anchor x — immediately when already beside
+   * the spot, otherwise walk there and sleep on arrival. Same refusal
+   * rules as {@link chasePoint}.
+   */
+  sleepBesidePoint(x: number): boolean {
+    if (!this.canSocialize() || this.machine.state === 'sleep') return false;
+    this.pendingFavorite = null;
+    if (Math.abs(x - this.body.x) <= this.size.width * 0.35) {
+      this.goal = null;
+      this.machine.set('sleep');
+      this.onSleep?.();
+      this.behaviorLeftMs = CO_SLEEP_MS;
+      return true;
+    }
+    this.goal = { type: 'point', thenReact: false, thenSleep: true };
+    this.targetX = this.socialTargetX(x);
+    this.machine.set('walk');
+    this.behaviorLeftMs = Infinity;
+    return true;
+  }
+
+  /**
+   * Soft separation: nudge the anchor sideways by `dx`, clamped to the
+   * roaming bounds and — while standing on a surface — to that
+   * surface's range, so two pets never stack exactly on one spot.
+   * Positional only: never changes state, and refused while the pet is
+   * airborne, held, climbing or clinging.
+   */
+  nudgeX(dx: number): void {
+    const s = this.machine.state;
+    if (!this.body.grounded || s === 'dragged' || s === 'fall' || s === 'climb' || this.cling) {
+      return;
+    }
+    const bounds = this.boundsFn();
+    let nx = Math.min(Math.max(this.body.x + dx, bounds.minX), bounds.maxX);
+    if (this.standingId !== null) {
+      const surface = this.world.surfaceForElement(this.standingId);
+      if (surface) {
+        const range = this.surfaceRange(surface);
+        nx = Math.min(Math.max(nx, range.minX), range.maxX);
+      }
+    }
+    this.body.x = nx;
+  }
+
   // -- Host API ----------------------------------------------------------
 
   /**
@@ -838,13 +991,22 @@ export class PetController {
   // -- Internals ----------------------------------------------------------
 
   private nextDecision(): void {
-    // The skill layer may claim this beat (autonomous cast).
-    if (this.onDecision?.()) return;
+    // Calm mode (reduced motion): none of the self-driven excursions
+    // below happen — no autonomous casts or social beats (onDecision),
+    // no price curiosity, cursor seeking, favorite revisits or platform
+    // hops. The (calm-aware) decision maker settles the pet into a
+    // quiet idle or a nap at its anchor. A media watch cannot be active
+    // here: watchMedia() declines to start one while calm.
+    const calm = this.calmFn?.() ?? false;
+    if (!calm) {
+      // The skill layer may claim this beat (autonomous cast).
+      if (this.onDecision?.()) return;
 
-    // A media watch suspends normal decisions until it ends.
-    if (this.mediaWatch) {
-      this.mediaCycle();
-      return;
+      // A media watch suspends normal decisions until it ends.
+      if (this.mediaWatch) {
+        this.mediaCycle();
+        return;
+      }
     }
 
     // Price curiosity (semantic sensing): occasionally go look at a
@@ -856,6 +1018,7 @@ export class PetController {
       (0.3 + this.personality.curiosity * 1.4) *
       (this.vitals.mood < LOW_MOOD ? LOW_MOOD_FACTOR : 1);
     if (
+      !calm &&
       this.onPriceCuriosity &&
       !this.mediaWatch &&
       this.body.grounded &&
@@ -871,6 +1034,7 @@ export class PetController {
     // Low mood: a glum pet seeks out the user's cursor, walks to it
     // and reacts there — its way of asking for attention.
     if (
+      !calm &&
       this.vitals.mood < LOW_MOOD &&
       this.lastPointerFn &&
       this.standingId === null &&
@@ -890,7 +1054,7 @@ export class PetController {
 
     // Memory: now and then, revisit the favorite element (故地重游)
     // when it is currently on screen.
-    if (this.favoriteSpotFn && this.body.grounded && this.rng() < FAVORITE_VISIT_CHANCE) {
+    if (!calm && this.favoriteSpotFn && this.body.grounded && this.rng() < FAVORITE_VISIT_CHANCE) {
       const spot = this.favoriteSpotFn();
       if (spot) {
         this.watch({ ...spot, favorite: true });
@@ -899,7 +1063,7 @@ export class PetController {
     }
 
     // While on a platform, sometimes hop back down to the floor.
-    if (this.standingId !== null && this.rng() < PLATFORM_LEAVE_CHANCE) {
+    if (!calm && this.standingId !== null && this.rng() < PLATFORM_LEAVE_CHANCE) {
       const surface = this.world.surfaceForElement(this.standingId);
       if (surface) {
         const halfW = this.size.width / 2;
@@ -1091,10 +1255,15 @@ export class PetController {
       return;
     }
     if (this.goal?.type === 'point') {
-      const { thenReact, media } = this.goal;
+      const { thenReact, thenSleep, media } = this.goal;
       this.goal = null;
       if (media) {
         this.beginMediaWatch(media);
+      } else if (thenSleep) {
+        // Arrived beside a sleeping pet: lie down next to it.
+        this.machine.set('sleep');
+        this.onSleep?.();
+        this.behaviorLeftMs = CO_SLEEP_MS;
       } else if (thenReact) {
         // Arriving at what the user pointed at is a small triumph.
         this.vitals.boostMood(MOOD_WATCH_BOOST);

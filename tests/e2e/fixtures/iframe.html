@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>page-pet iframe fixture</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 0;
+        line-height: 1.6;
+      }
+      header {
+        padding: 12px 20px;
+        border-bottom: 1px solid #ddd;
+      }
+      /* Frame: doc x 60.., y ~70..; 2px border (clientLeft/Top = 2) */
+      #frame {
+        display: block;
+        margin: 24px 0 0 60px;
+        width: 780px;
+        height: 400px;
+        border: 2px solid #999;
+        background: #fff;
+      }
+      /* Cross-origin frame (different host, same test server): the
+         engine must skip it silently. Placed below the fold. */
+      #xframe {
+        display: block;
+        margin: 40px 0 0 60px;
+        width: 300px;
+        height: 120px;
+        border: 2px solid #c66;
+      }
+      .spacer {
+        height: 500px;
+      }
+    </style>
+  </head>
+  <body>
+    <header><strong>Iframe fixture</strong> — one same-origin frame, one cross-origin</header>
+
+    <iframe id="frame" src="iframe-inner.html" title="same-origin frame"></iframe>
+    <div class="spacer"></div>
+    <iframe id="xframe" src="http://localhost:8931/tests/e2e/fixtures/iframe-inner.html" title="cross-origin frame"></iframe>
+
+    <script src="../../../dist/page-pet.min.js"></script>
+    <script>
+      PagePet.init({ pet: 'default-cat', petUrl: '../../../pets/default-cat' });
+    </script>
+  </body>
+</html>

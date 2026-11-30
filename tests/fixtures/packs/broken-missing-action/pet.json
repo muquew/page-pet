@@ -1,0 +1,28 @@
+{
+  "id": "broken-missing-action",
+  "name": "broken-missing-action",
+  "version": "1.0.0",
+  "author": "page-pet tests",
+  "frameWidth": 16,
+  "frameHeight": 16,
+  "anchor": {
+    "x": 0.5,
+    "y": 1
+  },
+  "actions": {
+    "idle": {
+      "sprite": "sprites/idle.webp",
+      "frames": 4,
+      "fps": 4,
+      "loop": true,
+      "interruptible": true
+    },
+    "walk": {
+      "sprite": "sprites/walk.webp",
+      "frames": 4,
+      "fps": 4,
+      "loop": true,
+      "interruptible": true
+    }
+  }
+}

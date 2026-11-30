@@ -80,6 +80,14 @@ export interface DecisionMakerOptions {
   favoritePlatform?: (options: PlatformOption[]) => PlatformOption | null;
   /** The pet's current anchor x; used to shorten walks when tired. */
   currentX?: () => number;
+  /**
+   * Reduced-motion calm mode (docs/SPEC.md §4, `respectReducedMotion`):
+   * while this returns true the maker only ever chooses stationary
+   * behaviors — long quiet idles and the occasional nap — so the pet
+   * stays at its anchor instead of roaming. Read live on every call,
+   * so an OS preference change takes effect at the next decision.
+   */
+  calm?: () => boolean;
 }
 
 /** Behavior durations, ms (docs/DESIGN.md §6, docs/SPEC.md §3). */
@@ -124,6 +132,7 @@ export class DecisionMaker {
   private readonly memoryBonusFn?: (option: PlatformOption) => number;
   private readonly favoritePlatformFn?: (options: PlatformOption[]) => PlatformOption | null;
   private readonly currentXFn?: () => number;
+  private readonly calmFn?: () => boolean;
   /** Consecutive decisions spent idling; long streaks invite sleep. */
   private idleStreak = 0;
   /** Vitals as read by the in-flight decide() call (reused by helpers). */
@@ -140,6 +149,7 @@ export class DecisionMaker {
     this.memoryBonusFn = options.memoryBonus;
     this.favoritePlatformFn = options.favoritePlatform;
     this.currentXFn = options.currentX;
+    this.calmFn = options.calm;
   }
 
   /** Choose the next behavior, given the state that just completed. */
@@ -148,6 +158,15 @@ export class DecisionMaker {
       // Waking up: reset the streak and stand idle for a short while.
       this.idleStreak = 0;
       return { state: 'idle', durationMs: this.range(IDLE_MIN_MS, 4000) };
+    }
+    if (this.calmFn?.()) {
+      // Calm mode (reduced motion): never any locomotion — long quiet
+      // idles, and after a long idle streak the occasional nap.
+      this.idleStreak = from === 'idle' ? this.idleStreak + 1 : 0;
+      if (this.idleStreak >= IDLE_STREAK_FOR_SLEEP && this.rng() < 0.5) {
+        return this.sleepDecision();
+      }
+      return { state: 'idle', durationMs: this.range(IDLE_MAX_MS, IDLE_MAX_MS * 2) };
     }
     if (from !== 'idle' && from !== 'walk' && from !== 'run') {
       // react/fall/dragged/climb/skill always settle back into idle first.

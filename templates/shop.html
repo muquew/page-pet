@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>page-pet 联动模板 · 商城</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 44rem; padding: 0 1rem; line-height: 1.6; }
+      header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd; padding-bottom: 0.75rem; }
+      #cart-btn { position: relative; font-size: 1rem; padding: 0.5rem 1rem; cursor: pointer; }
+      #cart-count { position: absolute; top: -8px; right: -8px; background: #d33; color: #fff; border-radius: 999px; min-width: 20px; height: 20px; font-size: 12px; line-height: 20px; text-align: center; }
+      .product { border: 1px solid #ddd; border-radius: 8px; padding: 1rem 1.25rem; margin: 1.5rem 0; }
+      .price { color: #d33; font-size: 1.4rem; font-weight: 700; }
+      button { font-size: 1rem; padding: 0.5rem 1rem; cursor: pointer; margin-right: 0.5rem; }
+      #pet-status { color: #555; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>示例商城</h1>
+      <!-- 购物车只是一个指示器：它自己的点击处理是无害的（只是抖一下徽标），
+           因此业务代码可以放心地对它派发合成 click，把宠物“喊”过来看。 -->
+      <button id="cart-btn" type="button">🛒 购物车 <span id="cart-count">0</span></button>
+    </header>
+
+    <main>
+      <div class="product">
+        <h2>机械键盘 · 茶轴</h2>
+        <p>热插拔、三模连接、PBT 键帽。</p>
+        <p class="price">¥ 499</p>
+        <p>
+          <button id="add-to-cart" type="button">加入购物车</button>
+          <button id="checkout" type="button">去结算</button>
+        </p>
+      </div>
+      <p id="pet-status" aria-live="polite">宠物动态：—</p>
+      <p>
+        联动点：点「加入购物车」后宠物会走到购物车按钮旁；点「去结算」模拟支付成功，
+        宠物释放 sparkle 并说「支付成功！」。接入方式见同目录 shop.md。
+      </p>
+    </main>
+
+    <script src="../dist/page-pet.min.js"></script>
+    <script>
+      PagePet.init({ pet: 'default-cat', petUrl: '../pets/default-cat' });
+      PagePet.on('skill', function (id) {
+        document.getElementById('pet-status').textContent = '宠物动态：释放了技能 ' + id;
+      });
+
+      var cartCount = 0;
+      document.getElementById('add-to-cart').addEventListener('click', function () {
+        cartCount += 1;
+        document.getElementById('cart-count').textContent = String(cartCount);
+        // 把宠物喊到购物车旁：对目标元素派发一次合成 click，
+        // 引擎的点击围观会让宠物走过去（元素不可达时它会原地反应）。
+        document
+          .getElementById('cart-btn')
+          .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+
+      document.getElementById('checkout').addEventListener('click', function () {
+        // 模拟异步结算：成功回调里让宠物庆祝。
+        setTimeout(function () {
+          PagePet.do('skill:sparkle');
+          PagePet.say('支付成功！');
+        }, 600);
+      });
+    </script>
+  </body>
+</html>

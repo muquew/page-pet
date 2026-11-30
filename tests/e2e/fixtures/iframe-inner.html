@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>inner frame page</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 0;
+        line-height: 1.6;
+        background: #fafafa;
+      }
+      /* Inner coordinates: x 60..440, y 70..220 */
+      #inner-card {
+        margin: 70px 0 0 60px;
+        width: 380px;
+        height: 150px;
+        border: 1px solid #999;
+        border-radius: 8px;
+        background: #eef4ff;
+        padding: 12px;
+        box-sizing: border-box;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="inner-card">
+      <strong>Card inside the iframe</strong>
+      <p>This element lives in the frame's document, not the top one.</p>
+    </div>
+  </body>
+</html>

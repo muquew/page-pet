@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Floor fixture (reduced motion / mobile / aria)</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; }
+      .card { border: 1px solid #ccc; border-radius: 8px; padding: 12px; max-width: 380px; background: #faf7f0; }
+    </style>
+  </head>
+  <body>
+    <h1>Floor fixture</h1>
+    <p><a href="#main" id="skip-link">A focusable link for tab-order checks</a></p>
+    <article class="card" id="main">
+      <h2>A card the pet may visit</h2>
+      <p>Plain content; the floor spec drives the pet through the public API.</p>
+      <button type="button" id="plain-button">A plain button</button>
+    </article>
+    <script src="../../../dist/page-pet.min.js"></script>
+    <script>
+      PagePet.init({ pet: 'default-cat' });
+    </script>
+  </body>
+</html>

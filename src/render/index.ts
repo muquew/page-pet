@@ -1,86 +1,75 @@
 /**
- * Canvas renderer and sprite animator (docs/DESIGN.md §4).
+ * Rendering subsystem (docs/DESIGN.md §4, docs/SPEC.md §2).
  *
- * One full-viewport canvas inside the overlay; the pet and (later) skill
- * effects share it so coordinates line up. Sprites are horizontal strips:
- * frame `i` sits at x = i * frameWidth in the strip image.
+ * One full-viewport canvas inside the overlay (the {@link Renderer});
+ * the pets and skill effects share it so coordinates line up. What a
+ * pet LOOKS like is a {@link PetRenderer} chosen by the pack's
+ * `renderer` field — sprite strips, SVG strips, layered puppets or a
+ * Live2D model — created per pet by {@link createPetRenderer}.
  */
 
-import type { ActionDef } from '../assets/index';
+import type { PetPack } from '../assets/index';
+import { drawSpriteFrame } from './draw';
+import { Live2dPetRenderer } from './live2d';
+import { PuppetPetRenderer } from './puppet';
+import { SpritePetRenderer } from './sprite';
+import type { PetRenderer } from './types';
+import { VectorPetRenderer } from './vector';
 
-/**
- * Computes the current frame of one action from elapsed time.
- * Pure `frameAt`/`isFinishedAt` do the math; `advance` accumulates time
- * for the render loop.
- */
-export class Animator {
-  private readonly def: ActionDef;
-  private elapsedMs = 0;
+export { Animator } from './animator';
+export { drawSpriteFrame } from './draw';
+export type { DrawSpriteOptions } from './draw';
+export {
+  DEFAULT_LIVE2D_CORE_URL,
+  Live2dPetRenderer,
+  live2dMotionGroup,
+  loadLive2dCore,
+  prepareLive2dPet,
+} from './live2d';
+export type {
+  Live2dDeps,
+  Live2dModelHandle,
+  Live2dRenderTransform,
+  Live2dRuntimeFactory,
+  Live2dWindow,
+  PrepareLive2dOptions,
+} from './live2d';
+export { PuppetAnimator, PuppetPetRenderer, puppetPoseGroup } from './puppet';
+export type { LayerTransform, PuppetPose, PuppetRendererDeps } from './puppet';
+export { SpritePetRenderer } from './sprite';
+export type { PetDrawParams, PetRenderer } from './types';
+export { VectorPetRenderer, vectorPose, vectorRasterPlan } from './vector';
+export type { VectorPose, VectorRasterPlan, VectorRendererDeps } from './vector';
 
-  constructor(def: ActionDef) {
-    this.def = def;
-  }
-
-  /** Frame duration in milliseconds. */
-  get frameDurationMs(): number {
-    return 1000 / this.def.fps;
-  }
-
-  /** Frame index shown at `elapsedMs` after the action started. */
-  frameAt(elapsedMs: number): number {
-    const raw = Math.floor(Math.max(0, elapsedMs) / this.frameDurationMs);
-    if (this.def.loop) return raw % this.def.frames;
-    return Math.min(raw, this.def.frames - 1);
-  }
-
-  /** Whether a non-looping action has run past its last frame. */
-  isFinishedAt(elapsedMs: number): boolean {
-    if (this.def.loop) return false;
-    return Math.floor(Math.max(0, elapsedMs) / this.frameDurationMs) >= this.def.frames;
-  }
-
-  /** Restart the action from frame 0. */
-  reset(): void {
-    this.elapsedMs = 0;
-  }
-
-  /** Advance by `dtMs` and return the frame to draw now. */
-  advance(dtMs: number): number {
-    this.elapsedMs += dtMs;
-    return this.frameAt(this.elapsedMs);
-  }
-
-  /** Whether the action has finished (always false for looping actions). */
-  get finished(): boolean {
-    return this.isFinishedAt(this.elapsedMs);
-  }
-
-  /** Total runtime of one play-through, in milliseconds. */
-  get durationMs(): number {
-    return this.def.frames * this.frameDurationMs;
-  }
-}
-
-/** Options for {@link Renderer.drawSprite}. */
-export interface DrawSpriteOptions {
-  /** Logical position of the pet's anchor point, in viewport CSS pixels. */
-  x: number;
-  y: number;
-  /** Uniform scale applied on top of the frame size. */
-  scale?: number;
-  /** Face left (mirror horizontally). Sprites are authored facing right. */
-  flip?: boolean;
-  /**
-   * Rotation in radians, applied around the anchor point (positive =
-   * clockwise, as canvas rotates with y down). Defaults to 0. Used by
-   * the scroll-physics tilt.
-   */
-  rotation?: number;
+/** Dependencies forwarded to the per-kind renderers (test seams). */
+export interface PetRendererDeps {
+  vector?: import('./vector').VectorRendererDeps;
+  puppet?: import('./puppet').PuppetRendererDeps;
 }
 
 /**
- * Owns the overlay canvas: sizing (DPR-aware), clearing, and drawing one
- * sprite frame with anchor-point positioning.
+ * Create the renderer for one loaded pack, per its manifest's
+ * `renderer` field. Live2D packs must have been prepared first
+ * (`prepareLive2dPet`, called during pack loading); an unprepared
+ * live2d pack yields a renderer that draws nothing.
+ */
+export function createPetRenderer(pack: PetPack, deps: PetRendererDeps = {}): PetRenderer {
+  switch (pack.manifest.renderer) {
+    case 'vector':
+      return new VectorPetRenderer(pack, deps.vector);
+    case 'puppet':
+      return new PuppetPetRenderer(pack, deps.puppet);
+    case 'live2d':
+      return new Live2dPetRenderer(pack);
+    case 'sprite':
+    default:
+      return new SpritePetRenderer(pack);
+  }
+}
+
+/**
+ * Owns the overlay canvas: sizing (DPR-aware), clearing, and drawing
+ * one sprite frame with anchor-point positioning.
  */
 export class Renderer {
   readonly canvas: HTMLCanvasElement;
@@ -137,29 +126,9 @@ export class Renderer {
     frameHeight: number,
     anchor: { x: number; y: number },
     frame: number,
-    options: DrawSpriteOptions,
+    options: import('./draw').DrawSpriteOptions,
   ): void {
-    const scale = options.scale ?? 1;
-    const dw = frameWidth * scale;
-    const dh = frameHeight * scale;
-    const dx = options.x - anchor.x * dw;
-    const dy = options.y - anchor.y * dh;
-    const sx = frame * frameWidth;
-    const rotation = options.rotation ?? 0;
-    if (options.flip || rotation !== 0) {
-      // Transform path: move to the anchor, rotate around it, mirror
-      // when flipped, then draw the frame relative to the anchor.
-      // Drawing relative to the anchor keeps the anchor fixed under
-      // both mirroring and rotation for any anchor ratio.
-      this.ctx.save();
-      this.ctx.translate(options.x, options.y);
-      if (rotation !== 0) this.ctx.rotate(rotation);
-      if (options.flip) this.ctx.scale(-1, 1);
-      this.ctx.drawImage(image, sx, 0, frameWidth, frameHeight, -anchor.x * dw, -anchor.y * dh, dw, dh);
-      this.ctx.restore();
-    } else {
-      this.ctx.drawImage(image, sx, 0, frameWidth, frameHeight, dx, dy, dw, dh);
-    }
+    drawSpriteFrame(this.ctx, image, frameWidth, frameHeight, anchor, frame, options);
   }
 
   /** Remove the canvas and stop listening for resizes. */

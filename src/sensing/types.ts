@@ -105,6 +105,13 @@ export interface GeometryProvider {
   viewport(): ViewportInfo;
   /** True when the element belongs to the pet itself (its host subtree). */
   isPetOwned(el: Element): boolean;
+  /**
+   * Optional: providers that also watch auxiliary documents
+   * (same-origin iframes) invoke the callback when content in those
+   * documents changes, so the engine can schedule a rebuild. The
+   * engine registers on start and clears with null on stop.
+   */
+  setOnExternalChange?(callback: (() => void) | null): void;
 }
 
 /** One classified element in the geometry table. */

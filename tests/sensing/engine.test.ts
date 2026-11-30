@@ -166,3 +166,35 @@ describe('SensingEngine.scan', () => {
     expect(engine.world().platforms()).toEqual([]);
   });
 });
+
+describe('SensingEngine external-change wiring (frame-watching providers)', () => {
+  it('registers on start, rebuilds on external change, unregisters on stop', async () => {
+    class ExternalProvider extends FakeProvider {
+      callback: (() => void) | null = null;
+      setOnExternalChange(cb: (() => void) | null): void {
+        this.callback = cb;
+      }
+    }
+    const provider = new ExternalProvider();
+    provider.add({ handle: {}, facts: facts({ tagName: 'NAV' }) });
+    let scans = 0;
+    const engine = new SensingEngine(provider, {
+      petWidthPx: 96,
+      petHeightPx: 96,
+      rebuildDebounceMs: 10,
+      onTableChange: () => {
+        scans += 1;
+      },
+    });
+    engine.start();
+    expect(provider.callback).not.toBeNull();
+    expect(scans).toBe(1);
+
+    provider.callback?.();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(scans).toBe(2);
+
+    engine.stop();
+    expect(provider.callback).toBeNull();
+  });
+});

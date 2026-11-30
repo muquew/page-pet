@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>page-pet canvas fixture</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 0;
+        line-height: 1.6;
+      }
+      header {
+        padding: 12px 20px;
+        border-bottom: 1px solid #ddd;
+      }
+      /* Canvas box: x 120..760, y ~190..430 */
+      #game {
+        display: block;
+        margin: 120px 0 0 120px;
+        border: 2px solid #666;
+        background: #1c2733;
+      }
+    </style>
+  </head>
+  <body>
+    <header><strong>Canvas fixture</strong> — a canvas-dominated region</header>
+
+    <canvas id="game" width="640" height="240"></canvas>
+
+    <script src="../../../dist/page-pet.min.js"></script>
+    <script>
+      PagePet.init({ pet: 'default-cat', petUrl: '../../../pets/default-cat' });
+      // Draw a little scene: the engine must treat the canvas by its
+      // box (it never samples pixels).
+      var ctx = document.getElementById('game').getContext('2d');
+      ctx.fillStyle = '#2e86ab';
+      ctx.fillRect(40, 150, 200, 60);
+      ctx.fillStyle = '#f6ae2d';
+      ctx.beginPath();
+      ctx.arc(520, 70, 34, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = '20px system-ui';
+      ctx.fillText('canvas scene', 40, 50);
+    </script>
+  </body>
+</html>

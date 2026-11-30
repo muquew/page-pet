@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Getting started — Docs</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 0; color: #1d2733; line-height: 1.65; }
+      .topbar { display: flex; gap: 1.5rem; align-items: center; padding: 12px 24px; border-bottom: 1px solid #e2e6ea; background: #fbfcfd; }
+      .topbar strong { font-size: 1.05rem; }
+      .layout { display: flex; }
+      .sidebar { flex: 0 0 230px; border-right: 1px solid #e2e6ea; padding: 20px 16px; height: 1500px; box-sizing: border-box; }
+      .sidebar h4 { margin: 0 0 8px; font-size: 0.85rem; text-transform: uppercase; color: #68707a; }
+      .sidebar a { display: block; color: #2456a6; text-decoration: none; padding: 3px 0; }
+      main { flex: 1 1 auto; padding: 24px 36px; max-width: 720px; }
+      .callout { border: 1px solid #bcd3f5; border-left: 5px solid #2e86ab; border-radius: 8px; background: #eef5fd; padding: 14px 16px; margin: 18px 0; }
+      pre { background: #1c2733; color: #d7e3ee; border-radius: 8px; padding: 14px 16px; overflow-x: auto; }
+      button { font-size: 0.9rem; padding: 0.4rem 0.9rem; cursor: pointer; }
+      .tall { height: 620px; }
+    </style>
+  </head>
+  <body>
+    <div class="topbar"><strong>Acme Docs</strong><span>Guides</span><span>API reference</span><span>Changelog</span></div>
+    <div class="layout">
+      <nav class="sidebar">
+        <h4>Guides</h4>
+        <a href="#">Getting started</a><a href="#">Installation</a><a href="#">Configuration</a>
+        <a href="#">Deploying</a><a href="#">Upgrading</a><a href="#">Troubleshooting</a>
+        <h4 style="margin-top: 20px">Reference</h4>
+        <a href="#">CLI</a><a href="#">REST API</a><a href="#">Webhooks</a>
+      </nav>
+      <main>
+        <h1>Getting started</h1>
+        <p>Install the package, run the init command, and your first deployment is three steps away. This guide walks through each step and the options that matter.</p>
+        <div class="callout" data-battery="platform">
+          <strong>Before you begin</strong>
+          <p>You need Node 20 or newer and a project with a package.json. Everything else is installed for you.</p>
+        </div>
+        <p>
+          <button type="button" data-battery="button" id="copy-btn">Copy install command</button>
+          <span id="copy-status"></span>
+        </p>
+        <pre><code>npm install acme-toolkit
+npx acme init --template basic</code></pre>
+        <p>The init command scaffolds a config file, a first route, and a health-check endpoint. Start the dev server and open the printed URL to verify.</p>
+        <div class="tall"></div>
+        <h2>Next steps</h2>
+        <p>Continue with the configuration guide to tune the runtime, or jump to the API reference for the full surface.</p>
+      </main>
+    </div>
+    <script src="../../../../dist/page-pet.min.js"></script>
+    <script>
+      PagePet.init({ pet: 'default-cat', petUrl: '../../../../pets/default-cat' });
+      document.getElementById('copy-btn').addEventListener('click', function () {
+        document.getElementById('copy-status').textContent = 'Copied!';
+      });
+    </script>
+  </body>
+</html>

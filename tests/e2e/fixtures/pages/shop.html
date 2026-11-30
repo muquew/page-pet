@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Trail Supply Co. — Shop</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 0; color: #222; }
+      .shop-nav { display: flex; gap: 1.5rem; align-items: center; padding: 14px 28px; border-bottom: 1px solid #e3e3e3; }
+      .shop-nav a { color: #333; text-decoration: none; font-weight: 600; }
+      .cart { margin-left: auto; }
+      .promo { background: #fdf0dd; color: #7a4b12; padding: 20px 28px; font-size: 1.05rem; border-bottom: 1px solid #f0dcbb; }
+      .grid { display: grid; grid-template-columns: repeat(3, 300px); gap: 20px; padding: 24px 28px 60px; }
+      .product { border: 1px solid #ddd; border-radius: 10px; padding: 14px; background: #fff; }
+      .thumb { height: 110px; border-radius: 6px; background: linear-gradient(135deg, #f6ae2d, #e4572e); margin-bottom: 10px; }
+      .price { font-weight: 700; font-size: 1.1rem; }
+      button { font-size: 0.95rem; padding: 0.45rem 1rem; cursor: pointer; }
+      .tall { height: 700px; }
+    </style>
+  </head>
+  <body>
+    <nav class="shop-nav">
+      <a href="#">Trail Supply Co.</a><a href="#">Gear</a><a href="#">Apparel</a><a href="#">Sale</a>
+      <span class="cart">Cart (0)</span>
+    </nav>
+    <div class="promo"><strong>Spring sale</strong> — up to 30% off packs and layers, this week only.</div>
+    <div class="grid" id="grid">
+      <div class="product" data-battery="platform">
+        <div class="thumb"></div>
+        <strong>Summit Pack 40L</strong>
+        <p class="price">¥ 1,299</p>
+        <button type="button">Add to cart</button>
+      </div>
+      <div class="product">
+        <div class="thumb"></div>
+        <strong>Merino Trail Socks</strong>
+        <p class="price">¥ 129</p>
+        <button type="button" data-battery="button" id="buy-socks">Add to cart</button>
+      </div>
+      <div class="product">
+        <div class="thumb"></div>
+        <strong>Titanium Mug 450ml</strong>
+        <p class="price">¥ 219</p>
+        <button type="button">Add to cart</button>
+      </div>
+      <div class="product">
+        <div class="thumb"></div>
+        <strong>Down Jacket</strong>
+        <p class="price">¥ 1,899</p>
+        <button type="button">Add to cart</button>
+      </div>
+      <div class="product">
+        <div class="thumb"></div>
+        <strong>Headlamp 400lm</strong>
+        <p class="price">¥ 349</p>
+        <button type="button">Add to cart</button>
+      </div>
+      <div class="product">
+        <div class="thumb"></div>
+        <strong>Trekking Poles</strong>
+        <p class="price">¥ 559</p>
+        <button type="button">Add to cart</button>
+      </div>
+    </div>
+    <div class="tall"></div>
+    <script src="../../../../dist/page-pet.min.js"></script>
+    <script>
+      PagePet.init({ pet: 'default-cat', petUrl: '../../../../pets/default-cat' });
+      document.getElementById('buy-socks').addEventListener('click', function () {
+        document.querySelector('.cart').textContent = 'Cart (1)';
+      });
+    </script>
+  </body>
+</html>

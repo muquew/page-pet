@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>page-pet host panel fixture</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 2rem; line-height: 1.6; }
+      .card { border: 1px solid #ddd; border-radius: 8px; padding: 1rem; max-width: 26rem; margin: 1rem 0; }
+      button { font-size: 1rem; padding: 0.5rem 1rem; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <h1>Host panel fixture</h1>
+    <p>
+      A plain page with the pet started with <code>persistStats: true</code>. The host-panel
+      spec opens the config panel, draws a forbidden zone, plays with the pet and reads
+      <code>PagePet.getStats()</code>.
+    </p>
+    <div class="card">
+      <h2>A card the pet may visit</h2>
+      <p>Nothing here is interactive on purpose; the spec drives the pet API.</p>
+    </div>
+    <button id="plain-button" type="button">A button</button>
+
+    <script src="../../../dist/page-pet.min.js"></script>
+    <script>
+      PagePet.init({
+        pet: 'default-cat',
+        petUrl: '../../../pets/default-cat',
+        persistStats: true,
+      });
+    </script>
+  </body>
+</html>

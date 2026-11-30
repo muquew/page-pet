@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>page-pet 工坊 · 一张图生成宠物包</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: system-ui, sans-serif;
+        background: #f7f5f0;
+        color: #26221c;
+      }
+      main {
+        max-width: 880px;
+        margin: 0 auto;
+        padding: 24px 16px 64px;
+      }
+      .card {
+        background: #fff;
+        border: 1px solid #ddd6c8;
+        border-radius: 10px;
+        padding: 18px 20px;
+        margin-bottom: 16px;
+      }
+      h1 {
+        font-size: 22px;
+      }
+      h2 {
+        font-size: 16px;
+        margin-top: 0;
+      }
+      label {
+        display: block;
+        margin: 10px 0 4px;
+        font-size: 14px;
+      }
+      input[type='text'] {
+        padding: 6px 8px;
+        font-size: 14px;
+        width: 260px;
+      }
+      button {
+        padding: 7px 14px;
+        font-size: 14px;
+        margin: 8px 8px 0 0;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      button.active {
+        outline: 2px solid #b97f26;
+      }
+      canvas.view {
+        max-width: 100%;
+        border: 1px solid #ddd6c8;
+        border-radius: 6px;
+      }
+      .checker {
+        background: repeating-conic-gradient(#e8e8e8 0% 25%, #ffffff 0% 50%) 0 0 / 16px 16px;
+      }
+      #preview {
+        width: 240px;
+        height: 240px;
+      }
+      .row {
+        display: flex;
+        gap: 20px;
+        flex-wrap: wrap;
+      }
+      .muted {
+        color: #6d675c;
+        font-size: 13px;
+      }
+      #status {
+        font-size: 14px;
+        min-height: 20px;
+      }
+      .warn {
+        color: #8a5a12;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>宠物工坊：一张图 → 宠物资产包</h1>
+      <p class="muted">
+        上传一张角色图，去掉背景，再由程序把这张静图摆成标准动作（呼吸、走路、下落、睡觉……），导出一个符合
+        SPEC §2 的宠物包 zip。导出的包可以用校验器检查、用预览器试跑。
+      </p>
+
+      <section class="card">
+        <h2>1. 上传图片</h2>
+        <input id="file" type="file" accept="image/png,image/jpeg,image/webp" />
+        <label
+          >宠物 id（小写字母、数字、连字符） <input id="pet-id" type="text" value="my-pet"
+        /></label>
+        <label>显示名 <input id="pet-name" type="text" value="My Pet" /></label>
+        <div class="row">
+          <div>
+            <p class="muted">原图</p>
+            <canvas id="source-view" class="view" width="240" height="240"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>2. 去背景</h2>
+        <label>
+          容差（越大去得越狠，也越容易误伤角色边缘）：<span id="tolerance-value">40</span>
+          <input id="tolerance" type="range" min="0" max="100" value="40" style="width: 260px" />
+        </label>
+        <label>
+          <input type="radio" name="mode" value="flood" checked />
+          边缘洪水模式：只去掉与画面边缘连通的背景色（推荐，角色身上有同色区域时不会被挖洞）
+        </label>
+        <label>
+          <input type="radio" name="mode" value="global" />
+          全图同色模式：画面里所有接近背景色的像素都去掉（背景色混进角色内部时用）
+        </label>
+        <button id="remove-bg" type="button" disabled>去掉背景</button>
+        <div class="row">
+          <div>
+            <p class="muted">去背景结果（棋盘格处为透明）</p>
+            <canvas id="cleaned-view" class="view checker" width="240" height="240"></canvas>
+          </div>
+        </div>
+        <p class="muted">
+          背景色自动取自图片四角。纯色 /
+          近纯色背景效果最好；复杂照片背景（风景、多人、渐变）这个工具处理不了——它没有 AI
+          抠图模型，故意不装：那种图请先在专业工具里抠好，再把透明底 PNG
+          传进来（透明底图片会跳过去背景直接用）。
+        </p>
+      </section>
+
+      <section class="card">
+        <h2>3. 生成动作并预览</h2>
+        <button id="generate" type="button" disabled>生成动作精灵</button>
+        <div id="action-buttons"></div>
+        <div class="row">
+          <div>
+            <p class="muted">动作预览</p>
+            <canvas id="preview" class="view checker" width="240" height="240"></canvas>
+          </div>
+        </div>
+        <p class="muted">
+          诚实说明：单张静图只能被挤压、拉伸、倾斜、弹跳——生成的是「同一张画的不同姿势」，没有真正的迈腿走路帧、没有转身和背面视角。想要逐帧动画，请按
+          SPEC §2.4 手工绘制条带图替换 sprites/ 里的文件，pet.json 不用改。
+        </p>
+      </section>
+
+      <section class="card">
+        <h2>4. 导出</h2>
+        <button id="export" type="button" disabled>下载宠物包 zip</button>
+        <p id="status"></p>
+      </section>
+    </main>
+    <script type="module" src="./workshop.js"></script>
+  </body>
+</html>

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>page-pet lazy-load fixture</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 0;
+        line-height: 1.6;
+      }
+      header {
+        padding: 12px 20px;
+        border-bottom: 1px solid #ddd;
+      }
+      #first-card {
+        margin: 60px 0 0 100px;
+        width: 400px;
+        height: 140px;
+        border: 1px solid #999;
+        border-radius: 8px;
+        background: #eef4ff;
+        padding: 12px;
+        box-sizing: border-box;
+      }
+      .spacer {
+        height: 1300px;
+      }
+      #lazy-card {
+        margin: 40px 0 80px 200px;
+        width: 420px;
+        height: 150px;
+        border: 1px solid #999;
+        border-radius: 8px;
+        background: #e9fbe9;
+        padding: 12px;
+        box-sizing: border-box;
+      }
+    </style>
+  </head>
+  <body>
+    <header><strong>Lazy-load fixture</strong></header>
+
+    <div id="first-card">
+      <strong>Above-the-fold card</strong>
+      <p>Present at load. The interesting card is far below.</p>
+    </div>
+
+    <div class="spacer"></div>
+    <div id="lazy-anchor"></div>
+
+    <script src="../../../dist/page-pet.min.js"></script>
+    <script>
+      PagePet.init({ pet: 'default-cat', petUrl: '../../../pets/default-cat' });
+      // Classic lazy-load: when the anchor scrolls near the viewport,
+      // fetch-and-inject is simulated by inserting the card after a
+      // short delay, exactly once.
+      var injected = false;
+      var observer = new IntersectionObserver(function (entries) {
+        if (injected || !entries.some((e) => e.isIntersecting)) return;
+        injected = true;
+        setTimeout(function () {
+          var card = document.createElement('div');
+          card.id = 'lazy-card';
+          card.innerHTML =
+            '<strong>Lazily injected card</strong><p>Inserted on scroll, sensed live.</p>';
+          document.getElementById('lazy-anchor').appendChild(card);
+        }, 120);
+      });
+      observer.observe(document.getElementById('lazy-anchor'));
+    </script>
+  </body>
+</html>

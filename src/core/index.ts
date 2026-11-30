@@ -9,6 +9,8 @@ export type { Decision, DecisionMakerOptions, PlatformOption } from './decisions
 export { PetInteraction, THROW_MIN_SPEED_PX_PER_SEC } from './interaction';
 export type { PetInteractionOptions, PointerPoint, ReleaseInfo } from './interaction';
 export { PetController } from './controller';
+export { SocialCoordinator } from './coordinator';
+export type { SocialCoordinatorOptions, SocialPetHandle } from './coordinator';
 export type {
   MediaWatchTarget,
   MemoryHooks,
@@ -57,6 +59,13 @@ export {
   MEMORY_CAP,
   PetMemory,
 } from './memory';
+export { PetStats, STATS_VISITED_CAP, sumStats } from './stats';
+export type {
+  MultiPetStats,
+  PetStatsEntry,
+  PetStatsSnapshot,
+  StatsStorage,
+} from './stats';
 export type { MemoryEntry, MemoryStorage } from './memory';
 
 /** Standard pet states (docs/SPEC.md §3 action vocabulary). */

@@ -34,15 +34,17 @@ page-pet/
 ```text
 pets/<pet-id>/
 ├─ pet.json              必填：资产包清单（唯一配置文件）
-├─ sprites/              必填：精灵图目录，每个动作一张图
-│  ├─ idle.webp
+├─ sprites/              精灵/矢量包必填：每个动作一张条带图
+│  ├─ idle.webp          （矢量包为 .svg，见 2.6）
 │  ├─ walk.webp
 │  └─ ...
-├─ thumbnail.png         必填：预览图（建议 480×480，透明或纯色底）
+├─ layers/               分层包必填：每个身体图层一张图（见 2.7）
+├─ model/                Live2D 包：Cubism 模型文件（见 2.8，引擎不打包分发）
+├─ thumbnail.png         必填：预览图（建议 480×480，透明或纯色底；矢量包可用 thumbnail.svg）
 └─ LICENSE.md            第三方素材必填：素材授权说明；自制素材可选
 ```
 
-增加一只宠物的完整动作就是：**新建文件夹 → 按 2.3 写一份 pet.json → 按 2.4 放精灵图 → 放预览图**。不改任何代码，引擎启动时按 pet-id 加载。
+增加一只宠物的完整动作就是：**新建文件夹 → 按 2.3 写一份 pet.json → 按渲染器放素材（2.4 / 2.6 / 2.7 / 2.8）→ 放预览图**。不改任何代码，引擎启动时按 pet-id 加载。
 
 ### 2.2 pet-id 规则
 
@@ -59,10 +61,13 @@ pets/<pet-id>/
 | `version` | string | 是 | 资产包版本，语义化版本 |
 | `author` | string | 是 | 作者 |
 | `description` | string | 否 | 一句话介绍 |
-| `frameWidth` / `frameHeight` | number | 是 | 单帧像素尺寸，包内所有动作统一 |
+| `renderer` | string | 否 | 渲染器：`sprite`（默认，WebP 条带）/ `vector`（SVG 条带，见 2.6）/ `puppet`（分层拼装，见 2.7）/ `live2d`（Cubism 模型，见 2.8）；不在枚举内的值校验不通过 |
+| `frameWidth` / `frameHeight` | number | 是 | 单帧像素尺寸（逻辑尺寸），包内统一；Live2D 包为模型的逻辑占位尺寸 |
 | `anchor` | {x, y} | 是 | 锚点：脚底中心在单帧内的比例坐标（0–1），如 `{ "x": 0.5, "y": 1 }` |
 | `defaultScale` | number | 否 | 默认缩放，默认 1 |
-| `actions` | object | 是 | 动作定义，见 2.4 |
+| `actions` | object | sprite/vector 必填 | 动作定义，见 2.4；puppet/live2d 包可省略（写了则照常校验） |
+| `layers` / `pivots` | object | puppet 必填/可选 | 分层包的图层路径与支点，见 2.7 |
+| `model` | string | live2d 必填 | model3.json 的相对路径或完整 URL，见 2.8 |
 | `skills` | array | 否 | 该宠物自带技能，格式见第 5 节；不写则只有引擎通用技能 |
 
 ### 2.4 动作与精灵图
@@ -86,10 +91,49 @@ pets/<pet-id>/
 
 ### 2.5 必备与回退
 
-- 必备动作：`idle`、`walk`、`fall`（缺任何一个，资产包校验不通过）
+- 必备动作（sprite/vector 包）：`idle`、`walk`、`fall`（缺任何一个，资产包校验不通过）
 - 推荐动作：`sleep`、`run`、`react`、`dragged`、`climb`
 - 可选动作缺失时的回退：引擎统一回退到 `idle` 表现，不报错、不黑屏
+- puppet 包的必备项是完整的 `layers`（见 2.7），live2d 包的必备项是 `model`（见 2.8）
 - 资产包校验工具在 P3 阶段提供（见 [路线图](ROADMAP.md)），此前按本文人工核对
+
+### 2.6 矢量包（renderer: "vector"）
+
+素材是 SVG 条带图，约定与 2.4 完全一致（单行横排、每帧 `frameWidth`×`frameHeight`、角色朝右、透明背景），只是格式换成 `.svg` 且 SVG 的 `width`/`viewBox` 宽度须为 `帧数 × frameWidth`。
+
+- 引擎在加载后把每条 SVG 按 `帧尺寸 × devicePixelRatio`（上限 2 倍）光栅化到离屏画布一次，之后与精灵图同样绘制；光栅化不可用时直接绘制 SVG 源图
+- 单帧动作也成立：引擎在此基础上叠加程序化生命感（待机呼吸浮动、行走挤压拉伸、奔跑前倾、下落摇摆），静态图也不会显得僵硬
+- 预览图可用 `thumbnail.svg` 代替 `thumbnail.png`
+
+### 2.7 分层包（renderer: "puppet"）
+
+不提供动画条带，而是提供**整帧透明的身体图层图**，引擎每帧按支点把图层拼装起来，并用程序化骨骼式动作驱动（呼吸、眨眼、耳抖、行走摆腿、睡姿、下落张开四肢、被拖拽拉伸等，全部由当前状态推导）。这是零外部依赖的"活模型"档位。
+
+`layers` 必填，九个图层一个不能少（值为相对路径，WebP/PNG 均可，每张都是整帧尺寸、透明底，部位画在它在整帧中的真实位置）：
+
+| 图层 | 内容 | 绘制顺序 |
+| --- | --- | --- |
+| `tail` | 尾巴 | 最底层 |
+| `legL` / `legR` | 左/右腿（含脚） | 尾巴之上 |
+| `body` | 躯干 | 腿之上 |
+| `head` | 头（不含耳与眼，眼/耳独立成层） | 躯干之上 |
+| `earL` / `earR` | 左/右耳 | 跟随头部变换 |
+| `eyeOpen` / `eyeClosed` | 睁眼/闭眼（整脸一张，含双眼） | 最上层，跟随头部变换 |
+
+`pivots` 可选：每个图层的支点（帧内像素坐标），是该图层旋转/缩放的中心——尾巴的根部、腿的髋部、头的颈部、耳的根部。缺省用帧中心。支点必须落在帧内，否则校验不通过。
+
+`actions` 对 puppet 包没有意义（动作由姿态系统生成），不要提供。技能动作同样映射到姿态（举爪庆祝姿），不需要额外素材。
+
+### 2.8 Live2D 包（renderer: "live2d"）
+
+`model` 必填：Cubism `model3.json` 的相对路径（相对资产包目录）或完整 URL。模型文件（.moc3、贴图等）由资产包/宿主自备，引擎不打包、不分发模型文件。
+
+运行时要求（缺一不可，缺失时**仅该宠物不启动**并在控制台警告，其他宠物不受影响）：
+
+1. Cubism Core 脚本能加载：默认从 Live2D 官方 CDN 加载，宿主可用 init 配置 `live2dCoreUrl` 改为自托管地址（见 [API 参考](API.md)）
+2. 宿主页面注册了运行时工厂 `window.PagePetLive2dRuntime`（一个 `(core, modelUrl) => modelHandle` 函数，通常基于宿主自备的 Live2D 运行时如 pixi-live2d-display 构造）——引擎有意不打包 Cubism 运行时（体积与授权都由宿主决定）
+
+引擎侧负责生命周期与驱动：动作切换时按约定请求动作组（idle/sleep→`Idle`、walk/run/climb→`Walk`、fall→`Fall`、react/dragged/技能→`Tap`），用标准参数 `ParamEyeLOpen`/`ParamEyeROpen` 做程序化眨眼（句柄暴露该接口时），每帧把位置/缩放/朝向/倾斜交给句柄的 `render`。句柄接口全部可选，缺哪个跳过哪个。
 
 ## 3. 动作词表（引擎标准动作）
 
@@ -114,6 +158,7 @@ pets/<pet-id>/
 | 字段 | 类型 | 默认 | 说明 |
 | --- | --- | --- | --- |
 | `pet` | string | `'default-cat'` | 宠物 id（见第 2 节） |
+| `pets` | array | —（不传即单宠物） | 多宠物配置：每项一只宠物，见 4.3；传入时覆盖 `pet`/`petUrl` 等单宠物字段 |
 | `position` | string \| {x, y} | `'bottom-right'` | 初始位置：预设方位或视窗坐标 |
 | `scale` | number | `1` | 宠物缩放 |
 | `enabledSkills` | boolean | `true` | 是否允许宠物主动放技能 |
@@ -121,6 +166,8 @@ pets/<pet-id>/
 | `skills` | array | `[]` | 宿主下发的自定义技能定义（格式见第 5 节）；在内置与资产包定义之后注册，同 id 覆盖；非法条目逐条跳过并在控制台警告，绝不抛错 |
 | `personality` | string \| object | `'calm'` | 性格：预设名或参数对象，影响决策权重与节奏，见 4.1 |
 | `persistMemory` | boolean | `false` | 是否把宠物对页面元素的记忆持久化到 localStorage，见 4.2 |
+| `persistStats` | boolean | `false` | 是否把互动统计持久化到 localStorage，见 4.4 |
+| `configPanel` | boolean | `false` | 宠物启动后自动打开可视化配置面板，见 4.5 |
 | `forbiddenZones` | array | `[]` | 禁区：矩形 `{x, y, width, height}` 或元素选择器字符串，宠物不进入、不站立 |
 | `mobile` | `'simplified' \| 'off' \| 'full'` | `'simplified'` | 移动端策略 |
 | `respectReducedMotion` | boolean | `true` | 是否响应系统的"减少动态效果"偏好 |
@@ -152,6 +199,42 @@ pets/<pet-id>/
 
 `persistMemory` 为 `true` 时，记忆经 localStorage 跨会话保存，键为 `page-pet:memory:<源>:<宠物 id>`；存储不可用（隐私模式等）时静默退化为会话内记忆。默认 `false`。
 
+### 4.3 多宠物 pets
+
+`pets` 是宠物条目数组，每项生成一只宠物：
+
+| 条目字段 | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `pet` | string | （必填） | 宠物 id（见第 2 节） |
+| `petUrl` | string | 按脚本位置推导 | 该宠物资产包目录 URL |
+| `personality` | string \| object | 顶层 `personality` | 该宠物的性格，见 4.1 |
+| `scale` | number | 顶层 `scale` | 该宠物的缩放 |
+
+规则：
+
+- 传入 `pets`（数组）时以它为准，单宠物字段 `pet`/`petUrl` 被忽略；条目未给出的 `personality`/`scale` 继承顶层同名字段，其余顶层字段（`skills`、`skillFrequency`、`forbiddenZones` 等）为全会话共享，对每只宠物同样生效
+- 至多启动 **5 只**：超出部分忽略并在控制台警告；条目非法（缺 `pet` 或类型错误）逐条跳过并警告，其余照常；某只的资产包加载失败只跳过该只，其余照常启动；全部失败时宠物整体不启动（与单宠物失败行为一致）
+- 每只宠物完全独立：各自的状态机、心情/精力、元素记忆、技能冷却与说话气泡；共享同一画布、同一感知几何表、同一粒子系统与同一主循环
+- 多只宠物会彼此互动：追逐打闹（被追者可能逃跑一次）、挨着睡觉、围观同伴放技能、位置重叠时自动错开；互动永不打断被拖拽、下落、攀爬或放技能中的宠物
+- 宿主 API 的 `do`/`say`/`getState` 可带目标参数（宠物下标或 id）指定某一只，不带时作用于第一只；`getState()` 在多宠物模式下返回 `{ pets: [...] }`。细节见 [API 参考](API.md)
+- 同一会话内出现多个相同宠物 id 时，各自的持久化记忆键自动加下标后缀以保持独立；单宠物时键与旧版一致
+
+### 4.4 互动统计与持久化 persistStats
+
+引擎在本地统计访客与宠物的互动：点击宠物次数、拖拽次数、抛掷次数、按技能 id 计的释放次数、造访过的不同元素数（以元素记忆的描述符去重）、落在元素上的总次数、会话活跃时长。宿主通过 `getStats()` 读取（形状与目标参数约定与 `getState()` 一致；多宠物模式返回 `{ pets, totals }`），配置面板的「统计」页可查看、重置与导出。
+
+**隐私底线**：统计只在本机计算与保存，引擎不发出任何网络上报——此条由自动化测试强制（统计模块源码扫描 + 浏览器端全流量拦截断言零请求）。默认仅会话内有效；`persistStats` 为 `true` 时经 localStorage 跨会话保存，键为 `page-pet:stats:<源>:<宠物 id>`（同会话同 id 多只时加下标后缀，与记忆键规则一致）；存储不可用时静默退化为会话内统计。
+
+### 4.5 可视化配置面板 configPanel
+
+开发期工具：站长在页面上直接圈选禁区、拖动滑杆调性格与缩放、开关技能并调频率，全部即时生效（不重启宠物），并可导出与当前面板状态一致的 init 配置 JSON。
+
+- 打开方式：init 配置 `configPanel: true`（宠物启动后自动打开），或运行时调用 `PagePet.openConfigPanel()`；`PagePet.closeConfigPanel()` 关闭。默认关闭且零 DOM 足迹：不开面板时页面里不存在任何面板元素。
+- 面板由独立模块按需懒加载（ES/CJS 构建为单独 chunk，打开时才下载执行；iife 单文件构建内联同一代码，未打开时不执行）。
+- 禁区圈选产出视窗坐标矩形，写入会话的 `forbiddenZones`（与 init 传入的选择器禁区共存，面板不修改选择器禁区）；感知层每次查询实时读取，圈选即时生效。面板可选择把矩形禁区存入 localStorage（键 `page-pet:panel-zones:<源>`），下次打开面板时恢复。
+- 面板自身的全部元素带 `data-pet="ignore"`，不会被感知引擎当作平台。
+- 关闭或 `destroy()` 后面板 DOM、禁区可视层与注入样式无残留。
+
 ## 5. 技能定义规范
 
 技能是数据，不是代码：写一份定义即可新增技能，不需要改引擎。定义有三个来源，注册顺序为**引擎内置 → 资产包 `pet.json` 的 `skills` 数组 → 宿主 init 配置的 `skills` 数组**，后注册者按 id 覆盖先注册者。
@@ -166,7 +249,10 @@ pets/<pet-id>/
 | `radius` | number | 作用半径（px，以宠物为圆心） |
 | `durationMs` | number | 技能总时长 |
 | `particles` | string | 特效类型，引擎内置八类：`spark`（电火花）、`petal`（花瓣）、`star`（星光）、`bubble`（泡泡）、`arc`（电弧，向最近命中元素跳跃的闪电链）、`fire`（火焰，上升收缩的火光圆）、`snow`（雪花，缓慢飘落）、`rainbow`（彩虹轨迹，宠物移动时身后留下的彩带，持续 3 秒） |
-| `elementEffect` | object | 命中元素的反应：`{ "type": "shake" \| "glow" \| "flip" \| "bounce" \| "scatter" \| "tilt" \| "shatter", "durationMs": 600 }`。`scatter` 把标题/文本元素的直属文字逐字打乱偏移后复原（保存原始 innerHTML、结束时整段还原）；`tilt` 把元素推歪 4–7° 后回正；`shatter` 是视觉近似：元素快速抖动 + 以其背景色生成的碎片粒子迸溅，随后沉降回弹，元素本身并不真的破裂 |
+| `elementEffect` | object | 命中元素的反应：`{ "type": "shake" \| "glow" \| "flip" \| "bounce" \| "scatter" \| "tilt" \| "shatter" \| "none", "durationMs": 600 }`。`scatter` 把标题/文本元素的直属文字逐字打乱偏移后复原（保存原始 innerHTML、结束时整段还原）；`tilt` 把元素推歪 4–7° 后回正；`shatter` 是视觉近似：元素快速抖动 + 以其背景色生成的碎片粒子迸溅，随后沉降回弹，元素本身并不真的破裂；`none` 表示不产生元素效果（呈现完全由粒子承担） |
+| `elementEffectAlt` | object | 可选：与 `elementEffect` 交替施加到命中元素（第 1、3、5… 个命中用 `elementEffect`，第 2、4、6… 个用本字段），格式同 `elementEffect`，连招呈现常用 |
+| `particleCount` / `particleColor` | number / string | 可选：粒子爆发的数量与颜色（`#rrggbb`）覆盖，缺省用粒子类型自身的爆发参数 |
+| `combo` | object / object[] | 可选：连招步骤（单个对象或数组），见 5.1 |
 
 技能的硬性规则：
 
@@ -177,13 +263,30 @@ pets/<pet-id>/
 
 ### 5.1 连招
 
-两次成功释放在 2.5 秒内衔接时，第二次的表现可能被连招替换（`skill` 事件的 payload 改为连招 id；第二次技能的冷却照常消耗）：
+连招是定义的一部分，不是引擎里的硬编码表：任何技能（内置、资产包或宿主下发）都可在定义里声明 `combo` 步骤，声明决定它如何与前一次成功释放衔接。一步 `combo` 是一个对象（或对象数组，按声明顺序逐个尝试匹配，首个命中者生效）：
 
-| 连招 | 触发 | 表现 |
+| 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `storm-sparkle` | `sparkle` 与 `thunder` 先后释放（不限顺序） | 电弧与星光齐发，元素同时承受 shake 与 glow，半径 ×1.5、命中上限提高 |
-| `steam` | 一个 `fire` 粒子技能与一个 `snow` 粒子技能先后释放 | 火与雪相消，改为一团灰白色蒸汽泡，不产生元素效果 |
-| `frenzy` | 同一技能连续释放三次（每次衔接 ≤2.5 秒） | 第三次附带 3 秒彩虹轨迹 |
+| `after` | string | 前一次释放的**有效 id**（它解析到的连招结果 id；未连招时即其自身 id）必须是这个技能 id。等于本技能自身 id 时为自衔接，配合 `repeat` 使用 |
+| `afterParticles` | string | 前一次释放的粒子类型必须是这个值；按粒子匹配的连招要求前后是两个不同技能（自衔接走 `after` + `repeat`） |
+| `withinMs` | number | 两次释放的最大间隔（毫秒），默认 2500 |
+| `repeat` | number | 仅自衔接（`after` = 自身）有意义：连续释放本技能的次数（含本次，每次衔接都在窗口内）达到该值时完成连招，默认 2 |
+| `result` | string | 连招结果技能 id：本次释放改由结果技能的定义呈现（粒子、元素效果、半径），`skill` 事件的 payload 改为结果 id |
+
+规则：
+
+- **结果即下一步的锚**：连招结果 id 成为本次释放的有效 id；结果技能自己声明的步骤可据此继续衔接，因此三段及以上连招可以逐段表达（A 释放 → B 声明 `after: "A"`、结果 AB → C 声明 `after: "AB"`）。
+- **冷却按整套连招计算**：普通释放只付自身冷却；完成连招时改由**结果技能**支付冷却，触发技能本次不再付费——一次释放从不支付两次冷却，一套连招的总成本恰为先手技能的冷却（其释放时已付）加结果技能的冷却。若结果技能正处于冷却中，连招不触发，本次按普通释放处理（触发技能照常付费）。
+- **引用校验**：`result` 或 `after` 指向未注册技能的步骤永不触发，引擎在启动时于控制台逐条警告；解析层遇到结构非法的步骤（缺 `result`、缺 `after`/`afterParticles`、`repeat < 2` 等）直接丢弃。两者均不影响技能本身与其他步骤。
+- 连招呈现的命中元素上限为 9（普通释放为 6）。
+
+引擎内置的三个连招就是按上表声明的数据（声明在内置技能定义上；结果技能同为内置定义，`trigger` 为 `api`，不参与自主释放）：
+
+| 连招 | 声明 | 表现（由结果定义给出） |
+| --- | --- | --- |
+| `storm-sparkle` | `sparkle` 与 `thunder` 互为 `after` | 电弧粒子，命中元素交替承受 shake 与 glow（`elementEffect` + `elementEffectAlt`），半径 300、命中上限 9 |
+| `steam` | `snowfall` 声明 `afterParticles: "fire"`、`ember` 声明 `afterParticles: "snow"` | 火与雪相消，改为一团灰白色蒸汽泡（`bubble` 粒子 ×26、颜色 `#d7dde3`），元素效果为 `none` |
+| `frenzy` | 每个可释放内置技能声明 `after: <自身>`、`repeat: 3` | 彩虹粒子爆发并附带 3 秒彩虹轨迹 |
 
 ## 6. 文件与命名规范（简要）
 
@@ -191,3 +294,12 @@ pets/<pet-id>/
 - 宠物 id、动作名、技能 id：kebab-case（见第 2、3、5 节）
 - 仓库根目录规范文件用大写名（README、LICENSE 等，社区惯例）；`docs/` 内文档用大写英文名
 - 代码层面的详细规范（格式、lint、注释）在脚手架阶段随工具链落地，约定见 [贡献指南](../CONTRIBUTING.md)
+
+## 7. 感知范围与边界
+
+感知引擎（`src/sensing`）把宿主页面元素变成宠物可站立的平台与可反应的对象。覆盖范围与明确边界如下：
+
+- **主文档**：扫描视窗上下各一屏（文档坐标）内的元素，MutationObserver / ResizeObserver 驱动防抖重建（150 ms）。SPA 路由切换（整块 DOM 替换）、弹窗出现、懒加载插入都会在重建后进入几何表：宠物随之离开已消失的平台、站上新元素（回归见 `tests/e2e/sensing-live.spec.ts` 与四类页面电池 `tests/e2e/pages-regression.spec.ts`）。
+- **同源 iframe**：深度 ≤ 3 层的同源 iframe 被递归扫描；内部元素按「每层框架的内容盒原点（框架 rect + 边框宽）逐层累加」换算到顶层文档坐标，成为普通平台，宠物本体始终留在顶层文档。框架文档自身的变更与内部滚动由引擎单独监听并触发重建；框架导航（`load` 事件）后按新文档重新扫描。跨源 iframe 读不到文档，静默跳过（框架元素本身仍是主文档中的一个平台）。边界有二：其一，感知只覆盖几何——iframe 内部的点击围观、视频观看、表单庆祝等内容反应不延伸进框架（交互监听在主文档上）；其二，框架内元素的 `position: fixed/sticky` 只相对框架视窗，在顶层坐标中仅当其某层框架本身为视窗锁定定位时才按固定表面处理，其余按普通文档流元素逐次扫描取值。
+- **Canvas / WebGL**：`<canvas>` 按其元素盒（box）作为 `media` 平台处理，**不做像素级采样**——画布内部画了什么、哪里是「地面」一概不读。这是接受的底线：画布主导的页面退化为「盒级平台 + 视窗地板」，控制台零错误。
+- **降级**：扫描不到任何平台时几何表为空，宠物退化为视窗地板模式；感知全过程的任何异常都不抛给宿主页面。

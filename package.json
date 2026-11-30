@@ -1,13 +1,22 @@
 {
+  "author": "muquew",
+  "bin": {
+    "page-pet-validate": "tools/validate-pet/cli.ts"
+  },
+  "bugs": {
+    "url": "https://github.com/muquew/page-pet/issues"
+  },
   "description": "Zero-config web pet engine: one script tag adds a pet that roams any web page, auto-detects page elements as platforms, reacts to scrolling, and casts skills that affect page elements.",
   "devDependencies": {
     "@eslint/js": "^9.0.0",
     "@playwright/test": "1.65.1",
     "eslint": "^9.0.0",
     "eslint-config-prettier": "^10.0.0",
+    "fflate": "^0.8.3",
     "globals": "^16.0.0",
     "jsdom": "^26.0.0",
     "prettier": "^3.0.0",
+    "sharp": "^0.35.6",
     "typescript": "^5.0.0",
     "typescript-eslint": "^8.0.0",
     "vite": "^7.0.0",
@@ -22,26 +31,50 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/page-pet.es.js",
       "require": "./dist/page-pet.cjs"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
-    "dist"
+    "dist",
+    "pets/default-cat"
   ],
+  "homepage": "https://github.com/muquew/page-pet#readme",
+  "jsdelivr": "./dist/page-pet.slim.min.js",
+  "keywords": [
+    "web-pet",
+    "virtual-pet",
+    "widget",
+    "overlay",
+    "mascot",
+    "page-pet"
+  ],
+  "license": "MIT",
   "main": "./dist/page-pet.cjs",
   "module": "./dist/page-pet.es.js",
   "name": "page-pet",
   "packageManager": "pnpm@12.23.0",
-  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/muquew/page-pet.git"
+  },
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && vite build --config vite.slim.config.ts",
+    "build:examples": "pnpm --filter page-pet-react build:example && pnpm --filter page-pet-vue build:example",
+    "build:wordpress": "node scripts/build-wordpress.mjs",
     "format": "prettier --write .",
     "lint": "eslint .",
+    "pack-pet": "node scripts/pack-pet.mjs",
+    "perf": "node scripts/perf-report.mjs",
+    "sri": "node scripts/make-sri.mjs",
     "test": "vitest run",
-    "test:e2e": "vite build && playwright test",
-    "typecheck": "tsc --noEmit"
+    "test:consumer": "node scripts/consumer-test.mjs",
+    "test:e2e": "pnpm build && pnpm build:examples && playwright test",
+    "typecheck": "tsc --noEmit",
+    "validate-pet": "node tools/validate-pet/cli.ts"
   },
+  "sideEffects": false,
   "type": "module",
   "types": "./dist/index.d.ts",
-  "unpkg": "./dist/page-pet.iife.js",
-  "version": "0.5.0"
+  "unpkg": "./dist/page-pet.slim.min.js",
+  "version": "1.0.0"
 }

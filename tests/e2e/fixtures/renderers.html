@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>page-pet renderers fixture</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: system-ui, sans-serif;
+        background: #f7f5f0;
+      }
+      main {
+        padding: 24px;
+        max-width: 760px;
+      }
+      .card {
+        background: #fff;
+        border: 1px solid #ddd6c8;
+        border-radius: 10px;
+        padding: 20px;
+        margin-bottom: 16px;
+      }
+      .floor {
+        height: 420px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section class="card">
+        <h2>Vector + puppet renderers</h2>
+        <p>One vector cat (SVG rasterized at load) and one puppet cat (layers composed per frame) roam this page together.</p>
+        <button type="button">A button</button>
+      </section>
+      <div class="floor"></div>
+    </main>
+    <script src="../../../dist/page-pet.min.js"></script>
+    <script>
+      window.PagePet.init({
+        pets: [
+          { pet: 'vector-cat', petUrl: '../../../pets/vector-cat' },
+          { pet: 'puppet-cat', petUrl: '../../../pets/puppet-cat' },
+        ],
+      });
+    </script>
+  </body>
+</html>

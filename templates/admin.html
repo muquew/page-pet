@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>page-pet 联动模板 · 后台</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 44rem; padding: 0 1rem; line-height: 1.6; }
+      .task { border: 1px solid #ddd; border-radius: 8px; padding: 0.75rem 1rem; margin: 0.75rem 0; display: flex; gap: 0.75rem; align-items: center; }
+      .task.done span { text-decoration: line-through; color: #888; }
+      button { font-size: 1rem; padding: 0.5rem 1rem; cursor: pointer; }
+      #error-toast { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); background: #fdecec; border: 1px solid #d33; color: #8f1d1d; border-radius: 8px; padding: 0.6rem 1.2rem; z-index: 50; }
+      #pet-status { color: #555; }
+    </style>
+  </head>
+  <body>
+    <h1>示例后台 · 任务列表</h1>
+
+    <div class="task"><input type="checkbox" class="task-toggle" id="task-1" /><span>回复用户反馈</span></div>
+    <div class="task"><input type="checkbox" class="task-toggle" id="task-2" /><span>发布本周更新日志</span></div>
+    <div class="task"><input type="checkbox" class="task-toggle" id="task-3" /><span>备份数据库</span></div>
+
+    <p><button id="simulate-error" type="button">模拟一次报错</button></p>
+    <p id="pet-status" aria-live="polite">宠物动态：—</p>
+    <p>
+      联动点：勾选完成任务时宠物释放 blossom 庆祝；报错 toast 出现时宠物会走过去查看并出声安慰。
+      接入方式见同目录 admin.md。
+    </p>
+
+    <script src="../dist/page-pet.min.js"></script>
+    <script>
+      PagePet.init({ pet: 'default-cat', petUrl: '../pets/default-cat' });
+      PagePet.on('skill', function (id) {
+        document.getElementById('pet-status').textContent = '宠物动态：释放了技能 ' + id;
+      });
+
+      // 任务完成 → 宠物庆祝。
+      document.querySelectorAll('.task-toggle').forEach(function (box) {
+        box.addEventListener('change', function () {
+          box.closest('.task').classList.toggle('done', box.checked);
+          if (!box.checked) return;
+          PagePet.do('skill:blossom');
+          PagePet.say('任务完成，干得漂亮！');
+        });
+      });
+
+      // 报错 toast 出现 → 把宠物喊到 toast 旁（合成 click 围观模式）并安慰。
+      document.getElementById('simulate-error').addEventListener('click', function () {
+        var old = document.getElementById('error-toast');
+        if (old) old.remove();
+        var toast = document.createElement('div');
+        toast.id = 'error-toast';
+        toast.setAttribute('role', 'alert');
+        toast.textContent = '⚠ 保存失败：网络连接中断（模拟）';
+        document.body.appendChild(toast);
+        setTimeout(function () {
+          toast.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          PagePet.say('好像出错了…');
+        }, 350);
+        setTimeout(function () {
+          toast.remove();
+        }, 8000);
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Support Desk — Admin</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 0; color: #1d2733; background: #f4f6f8; }
+      .toolbar { display: flex; gap: 1rem; align-items: center; padding: 14px 24px; background: #fff; border-bottom: 1px solid #dde3e8; }
+      .toolbar strong { font-size: 1.05rem; }
+      button { font-size: 0.92rem; padding: 0.45rem 1rem; cursor: pointer; }
+      .crumbs { padding: 16px 24px; color: #68707a; background: #eceff2; border-bottom: 1px solid #dde3e8; }
+      .stats { display: flex; gap: 16px; padding: 20px 24px 4px; }
+      .stat { flex: 0 0 210px; background: #fff; border: 1px solid #dde3e8; border-radius: 10px; padding: 14px 16px; }
+      .stat .num { font-size: 1.6rem; font-weight: 700; }
+      .panel { margin: 20px 24px; background: #fff; border: 1px solid #dde3e8; border-radius: 10px; padding: 16px; }
+      table { border-collapse: collapse; width: 100%; }
+      th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #edf0f2; }
+      .tall { height: 800px; }
+    </style>
+  </head>
+  <body>
+    <div class="toolbar">
+      <strong>Support Desk</strong>
+      <span>Tickets</span><span>Customers</span><span>Reports</span>
+      <button type="button" data-battery="button" id="new-ticket" style="margin-left: auto">New ticket</button>
+    </div>
+    <div class="crumbs">Home / Support / Overview — updated 5 minutes ago</div>
+    <div class="stats">
+      <div class="stat" data-battery="platform"><div class="num">37</div><div>Open tickets</div></div>
+      <div class="stat"><div class="num">4.8 h</div><div>Median first reply</div></div>
+      <div class="stat"><div class="num">96%</div><div>CSAT this week</div></div>
+    </div>
+    <div class="panel">
+      <h3 style="margin-top: 0">Latest tickets</h3>
+      <table>
+        <thead><tr><th>ID</th><th>Subject</th><th>Requester</th><th>Status</th><th>Priority</th></tr></thead>
+        <tbody>
+          <tr><td>#1042</td><td>Export fails on large reports</td><td>Chen</td><td>Open</td><td>High</td></tr>
+          <tr><td>#1041</td><td>SSO login loop for one tenant</td><td>Garcia</td><td>Pending</td><td>High</td></tr>
+          <tr><td>#1040</td><td>Invoice address change</td><td>Novak</td><td>Open</td><td>Normal</td></tr>
+          <tr><td>#1039</td><td>API rate limit question</td><td>Osei</td><td>Solved</td><td>Normal</td></tr>
+          <tr><td>#1038</td><td>Dark mode contrast in tables</td><td>Kim</td><td>Open</td><td>Low</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="tall"></div>
+    <script src="../../../../dist/page-pet.min.js"></script>
+    <script>
+      PagePet.init({ pet: 'default-cat', petUrl: '../../../../pets/default-cat' });
+      document.getElementById('new-ticket').addEventListener('click', function () {
+        this.textContent = 'Ticket created';
+      });
+    </script>
+  </body>
+</html>
