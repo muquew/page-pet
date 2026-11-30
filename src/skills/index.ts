@@ -3,16 +3,19 @@
  *
  * Skills are data, not code: a {@link SkillDef} describes the action to
  * play, the particle burst, the effect applied to nearby page elements
- * and the cooldown. Definitions come from the engine's built-ins plus
- * the active pet pack's `skills` array (docs/SPEC.md §2.3). This module
- * owns the definitions, the registry and the cooldown bookkeeping; the
- * visual pieces live in sibling modules (particles, effects, bubble).
+ * and the cooldown. Definitions come from three sources, later ones
+ * overriding earlier ones by id: the engine's built-ins, the active
+ * pet pack's `skills` array (docs/SPEC.md §2.3), and the host's init
+ * config `skills` array (docs/SPEC.md §4). This module owns the
+ * definitions, the registry, the cooldown bookkeeping and combo
+ * detection; the visual pieces live in sibling modules (particles,
+ * effects, bubble).
  */
 
 export { ParticleSystem } from './particles';
 export type { ParticleType } from './particles';
 export { ElementEffects } from './effects';
-export type { ElementEffectType } from './effects';
+export type { ElementEffectType, ElementEffectsOptions, ShatterInfo } from './effects';
 export { SpeechBubble } from './bubble';
 export type { BubbleMessage } from './bubble';
 
@@ -27,7 +30,7 @@ export interface SkillTrigger {
 
 /** Temporary reaction applied to page elements a skill hits. */
 export interface SkillElementEffect {
-  type: 'shake' | 'glow' | 'flip' | 'bounce';
+  type: 'shake' | 'glow' | 'flip' | 'bounce' | 'scatter' | 'tilt' | 'shatter';
   /** How long the effect stays on an element, ms. */
   durationMs: number;
 }
@@ -48,13 +51,30 @@ export interface SkillDef {
   /** Total cast duration, ms (how long the skill state lasts). */
   durationMs: number;
   /** Built-in particle look. */
-  particles: 'spark' | 'petal' | 'star' | 'bubble';
+  particles: 'spark' | 'petal' | 'star' | 'bubble' | 'arc' | 'fire' | 'snow' | 'rainbow';
   elementEffect: SkillElementEffect;
 }
 
 const SKILL_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const PARTICLE_TYPES: ReadonlySet<string> = new Set(['spark', 'petal', 'star', 'bubble']);
-const EFFECT_TYPES: ReadonlySet<string> = new Set(['shake', 'glow', 'flip', 'bounce']);
+const PARTICLE_TYPES: ReadonlySet<string> = new Set([
+  'spark',
+  'petal',
+  'star',
+  'bubble',
+  'arc',
+  'fire',
+  'snow',
+  'rainbow',
+]);
+const EFFECT_TYPES: ReadonlySet<string> = new Set([
+  'shake',
+  'glow',
+  'flip',
+  'bounce',
+  'scatter',
+  'tilt',
+  'shatter',
+]);
 const TRIGGER_TYPES: ReadonlySet<string> = new Set(['random', 'click', 'api']);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -130,6 +150,83 @@ export const BUILTIN_SKILLS: readonly SkillDef[] = [
     durationMs: 900,
     particles: 'star',
     elementEffect: { type: 'glow', durationMs: 800 },
+  },
+  {
+    id: 'thunder',
+    name: '十万伏特',
+    action: 'skill-thunder',
+    trigger: { type: 'random', weight: 1 },
+    cooldownSec: 25,
+    radius: 200,
+    durationMs: 800,
+    particles: 'arc',
+    elementEffect: { type: 'shake', durationMs: 700 },
+  },
+  {
+    id: 'snowfall',
+    name: '飘雪',
+    action: 'skill-snowfall',
+    trigger: { type: 'random', weight: 0.7 },
+    cooldownSec: 30,
+    radius: 220,
+    durationMs: 1600,
+    particles: 'snow',
+    elementEffect: { type: 'glow', durationMs: 900 },
+  },
+  {
+    id: 'rainbow',
+    name: '彩虹轨迹',
+    action: 'skill-rainbow',
+    trigger: { type: 'random', weight: 0.7 },
+    cooldownSec: 35,
+    radius: 160,
+    durationMs: 3000,
+    particles: 'rainbow',
+    elementEffect: { type: 'bounce', durationMs: 800 },
+  },
+  {
+    id: 'ember',
+    name: '火焰升腾',
+    action: 'skill-ember',
+    trigger: { type: 'random', weight: 0.6 },
+    cooldownSec: 28,
+    radius: 170,
+    durationMs: 1100,
+    particles: 'fire',
+    elementEffect: { type: 'tilt', durationMs: 900 },
+  },
+  {
+    id: 'blossom',
+    name: '花瓣吹字',
+    action: 'skill-blossom',
+    trigger: { type: 'random', weight: 0.6 },
+    cooldownSec: 30,
+    radius: 200,
+    durationMs: 1200,
+    particles: 'petal',
+    elementEffect: { type: 'scatter', durationMs: 1100 },
+  },
+  {
+    id: 'splash',
+    name: '泡泡翻翻',
+    action: 'skill-splash',
+    trigger: { type: 'random', weight: 0.6 },
+    cooldownSec: 24,
+    radius: 180,
+    durationMs: 1000,
+    particles: 'bubble',
+    elementEffect: { type: 'flip', durationMs: 800 },
+  },
+  {
+    id: 'jolt',
+    name: '电击碎裂',
+    action: 'skill-jolt',
+    trigger: { type: 'random', weight: 0.6 },
+    cooldownSec: 32,
+    radius: 190,
+    durationMs: 900,
+    particles: 'spark',
+    elementEffect: { type: 'shatter', durationMs: 900 },
   },
 ];
 
@@ -220,5 +317,75 @@ export class SkillEngine {
   /** Forget all cooldowns (used on destroy). */
   reset(): void {
     this.lastCastAt.clear();
+  }
+}
+
+/** Combo ids that can replace a plain cast's presentation. */
+export type ComboId = 'storm-sparkle' | 'steam' | 'frenzy';
+
+/** Max gap between two casts for them to chain into a combo, ms. */
+export const COMBO_WINDOW_MS = 2500;
+
+/**
+ * Combo detection over the stream of successful casts. Feed every
+ * successful cast through {@link ComboTracker.noteCast}; it returns
+ * the combo that fires INSTEAD of the plain cast's presentation, or
+ * null for a plain cast. The combo never changes cooldowns — the
+ * second skill's cooldown is consumed exactly as for a plain cast.
+ *
+ * - sparkle + thunder (either order) → 'storm-sparkle'
+ * - a fire-particle skill + a snow-particle skill → 'steam'
+ * - the same skill three times in a row, each within the window
+ *   of the previous → 'frenzy'
+ */
+export class ComboTracker {
+  private readonly now: () => number;
+  private lastId: string | null = null;
+  private lastParticles: SkillDef['particles'] | null = null;
+  private lastAt = 0;
+  private sameStreak = 0;
+
+  constructor(now: () => number = () => Date.now()) {
+    this.now = now;
+  }
+
+  noteCast(id: string, particles: SkillDef['particles']): ComboId | null {
+    const at = this.now();
+    const chained = this.lastId !== null && at - this.lastAt <= COMBO_WINDOW_MS;
+    let combo: ComboId | null = null;
+
+    if (chained && this.lastId !== null && this.lastId !== id) {
+      const ids = [this.lastId, id];
+      if (ids.includes('sparkle') && ids.includes('thunder')) {
+        combo = 'storm-sparkle';
+      } else if (
+        (this.lastParticles === 'fire' && particles === 'snow') ||
+        (this.lastParticles === 'snow' && particles === 'fire')
+      ) {
+        combo = 'steam';
+      }
+    }
+
+    if (chained && this.lastId === id) {
+      this.sameStreak += 1;
+    } else {
+      this.sameStreak = 1;
+    }
+    if (combo === null && this.sameStreak >= 3) {
+      combo = 'frenzy';
+      this.sameStreak = 0;
+    }
+
+    this.lastId = id;
+    this.lastParticles = particles;
+    this.lastAt = at;
+    return combo;
+  }
+
+  /** Forget all combo history (used on destroy). */
+  reset(): void {
+    this.lastId = null;
+    this.lastParticles = null;
+    this.sameStreak = 0;
   }
 }

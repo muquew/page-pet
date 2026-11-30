@@ -3,7 +3,7 @@
  * heuristic classification, the geometry table and its freshness.
  */
 
-export { classifyElement } from './classifier';
+export { classifyElement, classifySemantics } from './classifier';
 export {
   CLIMBABLE_KINDS,
   GeometryTable,
@@ -23,6 +23,7 @@ export type {
   GeometryProvider,
   Rect,
   ResolvedSurface,
+  SemanticKind,
   Surface,
   SurfaceKind,
   SurfaceWorld,

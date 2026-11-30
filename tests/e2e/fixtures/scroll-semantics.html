@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>page-pet scroll + semantics fixture</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 0;
+        line-height: 1.6;
+      }
+      #skill-status {
+        position: fixed;
+        top: 8px;
+        left: 8px;
+        margin: 0;
+        background: #fff;
+        border: 1px solid #ccc;
+        padding: 2px 8px;
+        z-index: 10;
+      }
+      /* doc x 300..780, y 110..380 */
+      #vid {
+        display: block;
+        margin: 110px 0 0 300px;
+        width: 480px;
+        height: 270px;
+        background: #222;
+      }
+      /* doc x 810..960, y 110..~170 */
+      .product {
+        position: absolute;
+        left: 810px;
+        top: 110px;
+        width: 150px;
+        padding: 10px;
+        border: 1px solid #ccc;
+        border-radius: 8px;
+      }
+      .price {
+        font-weight: 700;
+        font-size: 20px;
+      }
+      /* doc x 180..820, y 480..680 */
+      #platform {
+        margin: 100px 0 0 180px;
+        width: 640px;
+        height: 200px;
+        border: 1px solid #999;
+        border-radius: 8px;
+        background: #eef4ff;
+        padding: 12px;
+        box-sizing: border-box;
+      }
+      .spacer {
+        height: 1500px;
+      }
+      #pay-form {
+        margin: 0 0 0 180px;
+        padding: 12px;
+        border: 1px solid #ccc;
+        width: 640px;
+        box-sizing: border-box;
+      }
+    </style>
+  </head>
+  <body>
+    <p id="skill-status">Last skill: none yet</p>
+
+    <!-- No src: the tests drive playback by dispatching a 'play' event. -->
+    <video id="vid"></video>
+
+    <div class="product">
+      <span class="price">¥ 1,299</span>
+    </div>
+
+    <div id="platform">
+      <strong>A platform to stand on</strong>
+      <p>The scroll test drops the pet here, then scrolls the page fast.</p>
+    </div>
+
+    <div class="spacer"></div>
+
+    <form id="pay-form">
+      <label>
+        Email
+        <input type="email" name="email" />
+      </label>
+      <button type="submit">Subscribe</button>
+    </form>
+
+    <script src="../../../dist/page-pet.iife.js"></script>
+    <script>
+      PagePet.init({ pet: 'default-cat', petUrl: '../../../pets/default-cat' });
+      PagePet.on('skill', function (skillId) {
+        document.getElementById('skill-status').textContent = 'Last skill: ' + skillId;
+      });
+      document.getElementById('pay-form').addEventListener('submit', function (event) {
+        event.preventDefault();
+      });
+    </script>
+  </body>
+</html>

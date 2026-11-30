@@ -19,6 +19,14 @@ export type ElementKind =
   | 'text'
   | 'generic';
 
+/**
+ * Semantic classification: what an element *means*, layered on top of
+ * the geometric {@link ElementKind}. An entry carries a set of these;
+ * the behavior layer reacts to them (watch a playing video, celebrate
+ * a submitted form, peek at prices).
+ */
+export type SemanticKind = 'video' | 'price' | 'form' | 'article';
+
 /** An axis-aligned rectangle. Which space it lives in depends on context. */
 export interface Rect {
   x: number;
@@ -68,6 +76,19 @@ export interface ElementFacts {
   hasOnclick: boolean;
   /** Value of the optional `data-pet` marker (docs/DESIGN.md §7.6). */
   dataPet: string | null;
+  /**
+   * The element's own direct text (text-node children only),
+   * whitespace-collapsed and capped. Optional: providers that cannot
+   * supply it leave it undefined and price detection stays off.
+   */
+  text?: string;
+  /** Length of the element's full descendant text. Optional. */
+  textLength?: number;
+  /**
+   * The element's `type` attribute as reflected by the DOM (buttons
+   * and inputs report their effective type, e.g. `submit`). Optional.
+   */
+  typeAttr?: string | null;
 }
 
 /**
@@ -93,6 +114,8 @@ export interface ClassifiedEntry {
   /** The element itself; null in fabricated test tables. */
   el: Element | null;
   kind: ElementKind;
+  /** Semantic flags layered on the geometric kind (may be empty). */
+  semantics?: ReadonlySet<SemanticKind>;
   /** Document space (viewport space when `fixed`). */
   rect: Rect;
   fixed: boolean;

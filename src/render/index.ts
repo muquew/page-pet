@@ -70,6 +70,12 @@ export interface DrawSpriteOptions {
   scale?: number;
   /** Face left (mirror horizontally). Sprites are authored facing right. */
   flip?: boolean;
+  /**
+   * Rotation in radians, applied around the anchor point (positive =
+   * clockwise, as canvas rotates with y down). Defaults to 0. Used by
+   * the scroll-physics tilt.
+   */
+  rotation?: number;
 }
 
 /**
@@ -139,11 +145,17 @@ export class Renderer {
     const dx = options.x - anchor.x * dw;
     const dy = options.y - anchor.y * dh;
     const sx = frame * frameWidth;
-    if (options.flip) {
+    const rotation = options.rotation ?? 0;
+    if (options.flip || rotation !== 0) {
+      // Transform path: move to the anchor, rotate around it, mirror
+      // when flipped, then draw the frame relative to the anchor.
+      // Drawing relative to the anchor keeps the anchor fixed under
+      // both mirroring and rotation for any anchor ratio.
       this.ctx.save();
-      this.ctx.translate(dx + dw, dy);
-      this.ctx.scale(-1, 1);
-      this.ctx.drawImage(image, sx, 0, frameWidth, frameHeight, 0, 0, dw, dh);
+      this.ctx.translate(options.x, options.y);
+      if (rotation !== 0) this.ctx.rotate(rotation);
+      if (options.flip) this.ctx.scale(-1, 1);
+      this.ctx.drawImage(image, sx, 0, frameWidth, frameHeight, -anchor.x * dw, -anchor.y * dh, dw, dh);
       this.ctx.restore();
     } else {
       this.ctx.drawImage(image, sx, 0, frameWidth, frameHeight, dx, dy, dw, dh);

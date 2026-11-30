@@ -62,6 +62,21 @@ export class DomGeometryProvider implements GeometryProvider {
         style.borderRightStyle !== 'none' &&
         style.borderRightStyle !== 'hidden');
 
+    // Semantic facts: the element's own direct text (text-node
+    // children only — a price tag's own label, not its subtree's),
+    // whitespace-collapsed and capped; plus the full text length.
+    let directText = '';
+    for (const node of el.childNodes) {
+      if (node.nodeType === 3) directText += node.textContent ?? '';
+    }
+    directText = directText.replace(/\s+/g, ' ').trim().slice(0, 200);
+    // Buttons and inputs report their *effective* type via the IDL
+    // attribute (a <button> without a type is a submit button).
+    const typeAttr =
+      el instanceof HTMLButtonElement || el instanceof HTMLInputElement
+        ? el.type
+        : el.getAttribute('type');
+
     return {
       tagName: tag,
       role: el.getAttribute('role'),
@@ -77,6 +92,9 @@ export class DomGeometryProvider implements GeometryProvider {
       hasShadow: style.boxShadow !== 'none' && style.boxShadow !== '',
       hasOnclick: el.hasAttribute('onclick'),
       dataPet: el.getAttribute('data-pet'),
+      text: directText,
+      textLength: el.textContent?.length ?? 0,
+      typeAttr,
     };
   }
 

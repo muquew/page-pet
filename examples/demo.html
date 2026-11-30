@@ -79,6 +79,24 @@
       <div class="row">
         <button id="btn-checkout" type="button">Simulate checkout success</button>
       </div>
+
+      <div class="row" id="skill-buttons">
+        <button type="button" data-skill="sparkle">Sparkle</button>
+        <button type="button" data-skill="thunder">Thunder</button>
+        <button type="button" data-skill="snowfall">Snowfall</button>
+        <button type="button" data-skill="rainbow">Rainbow</button>
+        <button type="button" data-skill="ember">Ember</button>
+        <button type="button" data-skill="blossom">Blossom</button>
+        <button type="button" data-skill="splash">Splash</button>
+        <button type="button" data-skill="jolt">Jolt</button>
+        <button type="button" data-skill="cheer">Cheer (host custom)</button>
+      </div>
+      <p>
+        Combos: cast <em>sparkle</em> then <em>thunder</em> within 2.5 s for
+        <strong>storm-sparkle</strong>; the same skill three times in a row for
+        <strong>frenzy</strong>. “Cheer” is not built in — the host page defines it in the
+        init config below.
+      </p>
       <p id="skill-status" aria-live="polite">Last skill: none yet</p>
       <p><strong>Tip:</strong> click the cat — or drag it and throw it across the screen.</p>
 
@@ -108,8 +126,34 @@
     <!-- Build first (pnpm build), then serve the repo root statically. -->
     <script src="../dist/page-pet.iife.js"></script>
     <script>
-      var petConfig = { pet: 'default-cat', petUrl: '../pets/default-cat' };
+      var petConfig = {
+        pet: 'default-cat',
+        petUrl: '../pets/default-cat',
+        // Host-supplied custom skills (SPEC §5 format): 'cheer' becomes
+        // castable exactly like a built-in. The second entry is invalid
+        // on purpose — it is skipped with a console warning and changes
+        // nothing.
+        skills: [
+          {
+            id: 'cheer',
+            name: '喝彩',
+            action: 'skill-cheer',
+            trigger: { type: 'api', weight: 1 },
+            cooldownSec: 8,
+            radius: 200,
+            durationMs: 1000,
+            particles: 'petal',
+            elementEffect: { type: 'bounce', durationMs: 800 },
+          },
+          { id: 'Not A Skill', particles: 'laser' },
+        ],
+      };
       PagePet.init(petConfig);
+
+      document.getElementById('skill-buttons').addEventListener('click', function (event) {
+        var id = event.target.getAttribute('data-skill');
+        if (id) PagePet.do('skill:' + id);
+      });
 
       document.getElementById('btn-sleep').addEventListener('click', function () {
         PagePet.do('sleep');

@@ -66,6 +66,77 @@ describe('parseSkillDef', () => {
     expect(def?.elementEffect.type).toBe('glow');
     expect(def?.trigger.type).toBe('random');
   });
+
+  it('accepts the new particle and effect types', () => {
+    for (const particles of ['arc', 'fire', 'snow', 'rainbow'] as const) {
+      expect(parseSkillDef({ id: `p-${particles}`, particles })?.particles).toBe(particles);
+    }
+    for (const type of ['scatter', 'tilt', 'shatter'] as const) {
+      expect(parseSkillDef({ id: `e-${type}`, elementEffect: type })?.elementEffect.type).toBe(
+        type,
+      );
+    }
+  });
+});
+
+describe('built-in skills coverage', () => {
+  it('ships thunder, snowfall and rainbow with their looks', () => {
+    const registry = registryWithBuiltins();
+    expect(registry.get('thunder')).toMatchObject({
+      action: 'skill-thunder',
+      particles: 'arc',
+      elementEffect: { type: 'shake', durationMs: 700 },
+    });
+    expect(registry.get('snowfall')).toMatchObject({ particles: 'snow' });
+    expect(registry.get('rainbow')).toMatchObject({ particles: 'rainbow' });
+  });
+
+  it('every particle type and element effect is used by a built-in', () => {
+    const particles = new Set(BUILTIN_SKILLS.map((d) => d.particles));
+    expect(particles).toEqual(
+      new Set(['spark', 'petal', 'star', 'bubble', 'arc', 'fire', 'snow', 'rainbow']),
+    );
+    const effects = new Set(BUILTIN_SKILLS.map((d) => d.elementEffect.type));
+    expect(effects).toEqual(
+      new Set(['shake', 'glow', 'flip', 'bounce', 'scatter', 'tilt', 'shatter']),
+    );
+  });
+});
+
+describe('host config skills (registration order)', () => {
+  it('config definitions override pack and built-in definitions by id', () => {
+    const registry = registryWithBuiltins();
+    // Pet pack layer.
+    registry.registerRaw({ id: 'sparkle', cooldownSec: 9 });
+    expect(registry.get('sparkle')?.cooldownSec).toBe(9);
+    // Host config layer wins.
+    registry.registerRaw({ id: 'sparkle', cooldownSec: 4 });
+    expect(registry.get('sparkle')?.cooldownSec).toBe(4);
+  });
+
+  it('a valid custom skill registers; invalid ones are skipped without throwing', () => {
+    const registry = registryWithBuiltins();
+    const before = registry.all().length;
+    let ok = true;
+    try {
+      ok = registry.registerRaw({
+        id: 'cheer',
+        particles: 'petal',
+        elementEffect: { type: 'bounce', durationMs: 800 },
+      });
+    } catch {
+      ok = false;
+    }
+    expect(ok).toBe(true);
+    expect(registry.get('cheer')?.particles).toBe('petal');
+
+    expect(registry.registerRaw({ id: 'Not A Skill', particles: 'laser' })).toBe(false);
+    expect(registry.registerRaw(null)).toBe(false);
+    expect(registry.registerRaw('cheer')).toBe(false);
+    // Built-ins are untouched by the invalid entries.
+    expect(registry.all().length).toBe(before + 1);
+    expect(registry.get('sparkle')).not.toBeNull();
+  });
 });
 
 describe('SkillRegistry', () => {

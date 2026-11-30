@@ -82,4 +82,97 @@ describe('ElementEffects', () => {
     effects.destroy();
     expect(() => effects.destroy()).not.toThrow();
   });
+
+  it('tilt applies its class and cleans up after the duration', () => {
+    effects.apply(el, 'tilt', 900);
+    expect(el.classList.contains(effectClassName('tilt'))).toBe(true);
+    vi.advanceTimersByTime(900);
+    expect(el.classList.contains(effectClassName('tilt'))).toBe(false);
+    expect(el.style.animationDuration).toBe('');
+  });
+
+  describe('scatter', () => {
+    const HTML = 'Hello <b>brave</b> world';
+
+    beforeEach(() => {
+      el.innerHTML = HTML;
+    });
+
+    it('wraps direct text into letter spans, leaving child elements alone', () => {
+      effects.apply(el, 'scatter', 1100);
+      const letters = el.querySelectorAll('.page-pet-fx-letter');
+      // "Hello " (5 letters) + " world" (5 letters); the <b> is untouched.
+      expect(letters.length).toBe(10);
+      expect(el.querySelector('b')?.textContent).toBe('brave');
+      expect(el.textContent).toBe('Hello brave world');
+      for (const span of letters) {
+        expect((span as HTMLElement).style.transform).toMatch(/rotate\(.+deg\)/);
+      }
+    });
+
+    it('restores the original innerHTML byte-exact when the effect ends', () => {
+      effects.apply(el, 'scatter', 1100);
+      expect(el.innerHTML).not.toBe(HTML);
+      vi.advanceTimersByTime(1100);
+      expect(el.innerHTML).toBe(HTML);
+      expect(el.classList.contains(effectClassName('scatter'))).toBe(false);
+    });
+
+    it('restores the original innerHTML on destroy mid-scatter', () => {
+      effects.apply(el, 'scatter', 1100);
+      effects.destroy();
+      expect(el.innerHTML).toBe(HTML);
+      expect(document.getElementById(EFFECTS_STYLE_ID)).toBeNull();
+    });
+
+    it('a second scatter only refreshes — letters are not wrapped twice', () => {
+      effects.apply(el, 'scatter', 1100);
+      const count = el.querySelectorAll('.page-pet-fx-letter').length;
+      vi.advanceTimersByTime(500);
+      effects.apply(el, 'scatter', 1100);
+      expect(el.querySelectorAll('.page-pet-fx-letter').length).toBe(count);
+      // Refreshed: still scattered 1000 ms after the first hit…
+      vi.advanceTimersByTime(1000);
+      expect(el.querySelectorAll('.page-pet-fx-letter').length).toBe(count);
+      // …and restored once the refreshed duration elapses.
+      vi.advanceTimersByTime(100);
+      expect(el.innerHTML).toBe(HTML);
+    });
+
+    it('another effect on a scattered element restores it first', () => {
+      effects.apply(el, 'scatter', 1100);
+      effects.apply(el, 'glow', 800);
+      expect(el.innerHTML).toBe(HTML);
+      expect(el.classList.contains(effectClassName('glow'))).toBe(true);
+      expect(el.classList.contains(effectClassName('scatter'))).toBe(false);
+    });
+  });
+
+  describe('shatter', () => {
+    it('reports rect + sampled color to the shard spawner and cleans up', () => {
+      const infos: Array<{ x: number; y: number; width: number; height: number; color: string }> =
+        [];
+      const fx = new ElementEffects(document, { onShatter: (info) => infos.push(info) });
+      el.getBoundingClientRect = () =>
+        ({
+          x: 10,
+          y: 20,
+          width: 120,
+          height: 48,
+          top: 20,
+          left: 10,
+          right: 130,
+          bottom: 68,
+        }) as DOMRect;
+      fx.apply(el, 'shatter', 900);
+      expect(infos).toHaveLength(1);
+      expect(infos[0]).toMatchObject({ x: 10, y: 20, width: 120, height: 48 });
+      // jsdom reports no background → the gray fallback kicks in.
+      expect(infos[0].color).toBe('rgb(128, 128, 128)');
+      expect(el.classList.contains(effectClassName('shatter'))).toBe(true);
+      vi.advanceTimersByTime(900);
+      expect(el.classList.contains(effectClassName('shatter'))).toBe(false);
+      fx.destroy();
+    });
+  });
 });

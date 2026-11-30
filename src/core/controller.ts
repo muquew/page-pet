@@ -17,8 +17,26 @@ import type { Decision } from './decisions';
 import { DecisionMaker } from './decisions';
 import type { PointerPoint } from './interaction';
 import { Body, RUN_SPEED_PX_PER_SEC, WALK_SPEED_PX_PER_SEC } from './motion';
+import type { ScrollSample } from './scroll-physics';
+import { ScrollTracker } from './scroll-physics';
 import type { PetState } from './index';
 import { StateMachine } from './index';
+import type { PersonalityInput, PersonalityParams } from './vitals';
+import {
+  FAR_FALL_PX,
+  HARD_THROW_SPEED_PX_PER_SEC,
+  LOW_MOOD,
+  MOOD_CELEBRATE_BOOST,
+  MOOD_CLICK_BOOST,
+  MOOD_DRAG_PLAY_BOOST,
+  MOOD_FAR_FALL_DROP,
+  MOOD_HARD_THROW_DROP,
+  MOOD_MEDIA_WATCH_BOOST,
+  MOOD_WATCH_BOOST,
+  Vitals,
+  maxClimbRisePx,
+  resolvePersonality,
+} from './vitals';
 
 /** Live geometry of the pet's world, re-read whenever it may change. */
 export interface WorldBounds {
@@ -56,6 +74,45 @@ export interface PetControllerOptions {
   world?: SurfaceWorld;
   /** Pet frame size in viewport px (scaled); gates steps and climbs. */
   size?: { width: number; height: number };
+  /**
+   * Live page scroll offsets. When provided, a {@link ScrollTracker}
+   * feeds the scroll physics (slide, tilt, edge cling). Without it the
+   * pet is scroll-oblivious, as in P0/P1.
+   */
+  scrollSource?: () => ScrollSample;
+  /**
+   * Occasionally consulted at decision points (small probability):
+   * return a page element the pet should go watch — used for price
+   * curiosity (semantic sensing). Null means "nothing interesting".
+   */
+  onPriceCuriosity?: () => WatchTarget | null;
+  /** Personality input (preset name or parameter overrides). */
+  personality?: PersonalityInput;
+  /** Element-memory hooks: descriptor keys, bonuses, the favorite. */
+  memory?: MemoryHooks;
+  /** Last known pointer position in viewport px (low-mood seeking). */
+  lastPointer?: () => PointerPoint | null;
+  /**
+   * The pet's favorite element as a watch target when it is currently
+   * on screen (memory). Consulted at decision points; null when the
+   * favorite is not around.
+   */
+  favoriteSpot?: () => WatchTarget | null;
+  /** Fired when the pet starts standing on a new element surface. */
+  onStand?: (surfaceId: number) => void;
+}
+
+/**
+ * Element-memory seam (see memory.ts): the runtime owns the memory and
+ * the descriptor keys; the controller only asks questions.
+ */
+export interface MemoryHooks {
+  /** Descriptor key for a surface's element (null when unknown). */
+  keyForSurface?: (surfaceId: number) => string | null;
+  /** Decision weight bonus for a memory key (≥ 0). */
+  bonusFor?: (key: string) => number;
+  /** The favorite element's key, if the pet remembers anything. */
+  favoriteKey?: () => string | null;
 }
 
 /** A click target the pet should watch (docs/DESIGN.md §8). */
@@ -64,6 +121,35 @@ export interface WatchTarget {
   x: number;
   /** Geometry-table element id when the element has a surface, else null. */
   surfaceId: number | null;
+  /**
+   * The element is the pet's remembered favorite: worth an
+   * extraordinary trip (down from another platform, then up this one).
+   */
+  favorite?: boolean;
+}
+
+/** Public snapshot of the pet's live state (the `getState()` API). */
+export interface PetStateSnapshot {
+  /** Current state-machine state name. */
+  state: PetState;
+  /** Mood meter, 0..100 (rounded). */
+  mood: number;
+  /** Energy meter, 0..100 (rounded). */
+  energy: number;
+  /** The resolved personality parameters in effect. */
+  personality: PersonalityParams;
+}
+
+/** A media element the pet should settle down and watch (semantic sensing). */
+export interface MediaWatchTarget {
+  /** Anchor x the pet should stand at while watching. */
+  spotX: number;
+  /** Surface to stand on (a platform id), or null for a floor spot. */
+  surfaceId: number | null;
+  /** Viewport-space x of the watched thing; the pet faces it. */
+  faceX: number;
+  /** Watch length cap in ms; defaults to {@link MEDIA_WATCH_DEFAULT_MS}. */
+  durationMs?: number;
 }
 
 /** States the host API (`do`) may force. */
@@ -86,10 +172,63 @@ const SUPPORT_EPS_PX = 2;
 /** Chance per decision, while on a platform, to walk off and drop down. */
 const PLATFORM_LEAVE_CHANCE = 0.25;
 
+// -- Scroll physics (driven by the ScrollTracker) ----------------------
+/** How much of the scroll velocity becomes slide velocity. */
+const SCROLL_SLIP_GAIN = 0.45;
+/** First-order chase rate of slide velocity toward its target, /s. */
+const SCROLL_SLIDE_RESPONSE = 7;
+/** Sideways slide acceleration per radian of tilt, px/s². */
+const SCROLL_TOPPLE_ACCEL = 1400;
+/** Spring rate pulling the vertical slip offset back to zero, /s. */
+const SCROLL_SLIP_RETURN_RATE = 4.5;
+/** Hard clamp on the vertical slip offset, px. */
+const MAX_SLIP_PX = 150;
+/** Slip offset beyond this multiple of the pet's height = grip lost. */
+const SLIP_OFF_FACTOR = 1.05;
+/** Tilt (radians) per px/s of horizontal slide velocity. */
+const TILT_PER_SLIDE_PX = 0.0009;
+/** Tilt (radians) per px/s of vertical slip velocity. */
+const TILT_PER_SLIP_PX = 0.00055;
+/** Hard clamp on the rendered tilt, radians (~20°). */
+const MAX_TILT_RAD = 0.35;
+/** Tilt spring stiffness, /s², and damping, /s. */
+const TILT_SPRING_PER_SEC2 = 90;
+const TILT_DAMPING_PER_SEC = 16;
+/** Scroll velocity above which a rushing surface triggers a cling, px/s. */
+const CLING_MIN_SCROLL_PX_PER_SEC = 700;
+/** Surface top must be this fraction of the pet's height above the viewport. */
+const CLING_TOP_FRACTION = 0.35;
+/** Longest an edge cling lasts before the pet lets go, ms. */
+const CLING_MAX_MS = 800;
+
+// -- Semantic reactions --------------------------------------------------
+/** Chance per decision to go look at a price element. */
+const PRICE_CURIOSITY_CHANCE = 0.08;
+
+// -- Personality / vitals / memory ---------------------------------------
+/** Chance per decision, while mood is low, to seek the user's cursor. */
+const CURSOR_SEEK_CHANCE = 0.3;
+/** Chance per decision to revisit the remembered favorite element. */
+const FAVORITE_VISIT_CHANCE = 0.1;
+/** A held drag longer than this counts as play (mood boost on release). */
+const DRAG_PLAY_MIN_MS = 300;
+/** Exploration suppression factor while mood is low (mirrors decisions). */
+const LOW_MOOD_FACTOR = 0.4;
+/** Default cap on a media watch, ms. */
+const MEDIA_WATCH_DEFAULT_MS = 30_000;
+/** Chance per watch cycle to react instead of idly watching. */
+const MEDIA_WATCH_REACT_CHANCE = 0.35;
+
+/** Payload carried by goals that end in a media watch. */
+interface MediaGoal {
+  faceX: number;
+  durationMs: number;
+}
+
 /** Multi-frame goal the controller is pursuing (platform trip / watch). */
 type Goal =
-  | { type: 'platform'; surfaceId: number; finalX?: number; thenReact: boolean }
-  | { type: 'point'; thenReact: boolean };
+  | { type: 'platform'; surfaceId: number; finalX?: number; thenReact: boolean; media?: MediaGoal }
+  | { type: 'point'; thenReact: boolean; media?: MediaGoal };
 
 /** The P0 world: nothing but the viewport floor. */
 function floorWorld(bounds: () => WorldBounds): SurfaceWorld {
@@ -116,6 +255,10 @@ function floorWorld(bounds: () => WorldBounds): SurfaceWorld {
 export class PetController {
   readonly machine = new StateMachine();
   readonly body: Body;
+  /** Mood/energy meters, ticked every frame (see vitals.ts). */
+  readonly vitals = new Vitals();
+  /** The resolved personality parameters in effect. */
+  readonly personality: PersonalityParams;
   private readonly decider: DecisionMaker;
   private readonly boundsFn: () => WorldBounds;
   private readonly world: SurfaceWorld;
@@ -123,9 +266,35 @@ export class PetController {
   private readonly onSleep?: () => void;
   private readonly onClick?: () => void;
   private readonly onDecision?: () => boolean;
+  private readonly onPriceCuriosity?: () => WatchTarget | null;
+  private readonly memory?: MemoryHooks;
+  private readonly lastPointerFn?: () => PointerPoint | null;
+  private readonly favoriteSpotFn?: () => WatchTarget | null;
+  private readonly onStand?: (surfaceId: number) => void;
+  /** Tallest rise this pet will climb, from its bravery (px). */
+  private readonly maxClimbRise: number;
   private readonly rng: () => number;
+  /** Scroll tracker, when a scroll source was provided. */
+  private readonly tracker: ScrollTracker | null;
   /** Action to render while in the skill state (e.g. `skill-sparkle`). */
   private skillActionName: string | null = null;
+
+  // -- Scroll physics state ---------------------------------------------
+  /** Horizontal slide velocity, px/s (scroll drag + lean topple). */
+  private slideVelX = 0;
+  /** Vertical slip velocity relative to the standing surface, px/s. */
+  private slideVelY = 0;
+  /** Vertical slip offset from the standing surface's top edge, px. */
+  private slideOffsetY = 0;
+  /** Current rendered tilt, radians, and its spring velocity. */
+  private tiltRad = 0;
+  private tiltVel = 0;
+  /** Active edge cling: the surface being clung to and time left, ms. */
+  private cling: { surfaceId: number; leftMs: number } | null = null;
+
+  // -- Semantic reaction state -------------------------------------------
+  /** Active media watch: what to face and how long is left, ms. */
+  private mediaWatch: { faceX: number; leftMs: number } | null = null;
 
   /** Ms left in the current timed behavior; Infinity for walk/run/fall. */
   private behaviorLeftMs = Infinity;
@@ -141,6 +310,15 @@ export class PetController {
   private climbId: number | null = null;
   /** Active multi-frame goal (platform trip or watch), if any. */
   private goal: Goal | null = null;
+  /** How long the current drag has been held, ms (play detection). */
+  private draggedMs = 0;
+  /** Anchor y where the current fall started (far-fall mood drop). */
+  private fallFromY = 0;
+  /**
+   * A favorite platform to climb once the pet lands on the floor —
+   * the second leg of a cross-platform favorite trip (see watch()).
+   */
+  private pendingFavorite: { surfaceId: number; finalX: number } | null = null;
 
   constructor(options: PetControllerOptions) {
     this.boundsFn = options.bounds;
@@ -149,6 +327,14 @@ export class PetController {
     this.onSleep = options.onSleep;
     this.onClick = options.onClick;
     this.onDecision = options.onDecision;
+    this.onPriceCuriosity = options.onPriceCuriosity;
+    this.memory = options.memory;
+    this.lastPointerFn = options.lastPointer;
+    this.favoriteSpotFn = options.favoriteSpot;
+    this.onStand = options.onStand;
+    this.personality = resolvePersonality(options.personality);
+    this.maxClimbRise = maxClimbRisePx(this.personality);
+    this.tracker = options.scrollSource ? new ScrollTracker(options.scrollSource) : null;
     this.rng = options.rng ?? Math.random;
     const { groundY } = options.bounds();
     this.body = new Body(options.start.x, options.start.y, groundY);
@@ -170,8 +356,23 @@ export class PetController {
         this.world
           .platforms()
           .filter((s) => s.elementId !== null)
-          .map((s) => ({ id: s.elementId as number, baseX: this.approachX(s) })),
+          .map((s) => ({
+            id: s.elementId as number,
+            baseX: this.approachX(s),
+            risePx: Math.max(0, this.body.y - s.top),
+            memoryKey: this.memory?.keyForSurface?.(s.elementId as number) ?? null,
+          })),
       onFloor: () => this.standingId === null && this.body.grounded,
+      personality: this.personality,
+      vitals: () => this.vitals.snapshot,
+      currentX: () => this.body.x,
+      memoryBonus: (option) =>
+        option.memoryKey ? (this.memory?.bonusFor?.(option.memoryKey) ?? 0) : 0,
+      favoritePlatform: (options) => {
+        const favorite = this.memory?.favoriteKey?.();
+        if (!favorite) return null;
+        return options.find((o) => o.memoryKey === favorite) ?? null;
+      },
     });
     if (this.body.grounded) {
       // Start behaving right away.
@@ -185,6 +386,21 @@ export class PetController {
 
   get state(): PetState {
     return this.machine.state;
+  }
+
+  /** Live state snapshot for the public `getState()` API. */
+  getState(): PetStateSnapshot {
+    return {
+      state: this.machine.state,
+      mood: Math.round(this.vitals.mood),
+      energy: Math.round(this.vitals.energy),
+      personality: { ...this.personality },
+    };
+  }
+
+  /** Nudge the mood meter up (host interactions: say(), skill casts). */
+  boostMood(amount: number): void {
+    this.vitals.boostMood(amount);
   }
 
   /**
@@ -220,11 +436,52 @@ export class PetController {
     return this.standingId;
   }
 
+  /** Current scroll-physics tilt, radians (renderer rotation). */
+  get tilt(): number {
+    return this.tiltRad;
+  }
+
+  /** Horizontal slide velocity, px/s (exposed for tests/diagnostics). */
+  get slideVelocityX(): number {
+    return this.slideVelX;
+  }
+
+  /** Whether the pet is settled into a media watch. */
+  get isMediaWatching(): boolean {
+    return this.mediaWatch !== null;
+  }
+
+  /** Whether the pet is clinging to a surface edge at the viewport top. */
+  get isClinging(): boolean {
+    return this.cling !== null;
+  }
+
   /** Advance behavior by one frame. */
   update(dtMs: number): void {
     this.machine.update(dtMs);
+    // The mood/energy meters tick with whatever the pet is doing.
+    this.vitals.tick(dtMs, this.machine.state);
     const dtSec = dtMs / 1000;
     const bounds = this.boundsFn();
+
+    // Scroll physics inputs: sample first so this frame's slide, tilt
+    // and cling decisions all see the same velocity.
+    this.tracker?.update(dtMs);
+    this.updateScrollPhysics(dtSec, bounds);
+
+    // Media watch countdown (suspended while held, falling or climbing).
+    if (this.mediaWatch && !this.cling) {
+      const s = this.machine.state;
+      if (s !== 'dragged' && s !== 'fall' && s !== 'climb') {
+        this.mediaWatch.leftMs -= dtMs;
+        if (this.mediaWatch.leftMs <= 0) this.endMediaWatch();
+      }
+    }
+
+    if (this.cling) {
+      this.updateCling(dtMs, bounds);
+      return;
+    }
     const state = this.machine.state;
 
     if (state === 'dragged') {
@@ -256,8 +513,25 @@ export class PetController {
         this.updateFall(dtSec, bounds);
         return;
       }
-      this.body.y = fresh.top;
+      // Edge cling: the surface is rushing up out of the viewport top
+      // on a fast scroll — the pet grabs its edge instead of riding it
+      // off-screen (see updateCling).
+      if (
+        this.tracker &&
+        this.tracker.velocityY > CLING_MIN_SCROLL_PX_PER_SEC &&
+        fresh.top < -(this.size.height * CLING_TOP_FRACTION)
+      ) {
+        this.startCling(fresh);
+        return;
+      }
+      this.body.y = fresh.top + this.slideOffsetY;
       this.body.groundY = fresh.top;
+      if (Math.abs(this.slideOffsetY) > this.size.height * SLIP_OFF_FACTOR) {
+        // Slipped too far down the surface's face: grip lost.
+        this.startFall();
+        this.updateFall(dtSec, bounds);
+        return;
+      }
       if (
         (state === 'idle' || state === 'sleep' || state === 'react') &&
         (this.body.x < fresh.x1 - 1 || this.body.x > fresh.x2 + 1)
@@ -280,7 +554,11 @@ export class PetController {
     // Timed states: idle, sleep, react (and any other resting state).
     this.behaviorLeftMs -= dtMs;
     if (this.behaviorLeftMs <= 0) {
-      this.nextDecision();
+      if (this.mediaWatch && (state === 'idle' || state === 'react')) {
+        this.mediaCycle();
+      } else {
+        this.nextDecision();
+      }
     }
   }
 
@@ -290,12 +568,17 @@ export class PetController {
   grab(point: PointerPoint): void {
     this.grabOffset = { x: point.x - this.body.x, y: point.y - this.body.y };
     this.dragTarget = { x: this.body.x, y: this.body.y };
+    this.draggedMs = 0;
     this.body.vx = 0;
     this.body.vy = 0;
     this.body.grounded = false;
     this.standingId = null;
     this.climbId = null;
+    this.cling = null;
+    this.mediaWatch = null;
+    this.slideOffsetY = 0;
     this.goal = null;
+    this.pendingFavorite = null;
     this.machine.set('dragged');
   }
 
@@ -309,6 +592,16 @@ export class PetController {
   release(vx: number, vy: number): void {
     if (this.machine.state !== 'dragged') return;
     this.dragTarget = null;
+    // Mood bookkeeping: a hard fling sours the pet; a good play
+    // session (a real hold, gently released) delights it.
+    const speed = Math.hypot(vx, vy);
+    if (speed > HARD_THROW_SPEED_PX_PER_SEC) {
+      this.vitals.dropMood(MOOD_HARD_THROW_DROP);
+    } else if (this.draggedMs > DRAG_PLAY_MIN_MS) {
+      this.vitals.boostMood(MOOD_DRAG_PLAY_BOOST);
+    }
+    this.draggedMs = 0;
+    this.fallFromY = this.body.y;
     this.body.launch(vx, vy);
     this.machine.set('fall');
     this.behaviorLeftMs = Infinity;
@@ -322,8 +615,9 @@ export class PetController {
       // A click never actually lifted the pet off its surface.
       this.body.y = this.body.groundY;
       this.body.grounded = true;
-      this.standingId = this.world.surfaceBelow(this.body.x, this.body.y).elementId;
+      this.setStanding(this.world.surfaceBelow(this.body.x, this.body.y).elementId);
     }
+    this.vitals.boostMood(MOOD_CLICK_BOOST);
     this.onClick?.();
     this.machine.set('react');
     this.behaviorLeftMs = REACT_MS;
@@ -338,7 +632,9 @@ export class PetController {
    * walks there, climbs if needed, stands on it and reacts.
    */
   watch(target: WatchTarget): void {
-    if (this.machine.state === 'dragged') return;
+    // Never interrupt a skill cast or an edge cling.
+    if (this.machine.state === 'dragged' || this.machine.state === 'skill' || this.cling) return;
+    this.pendingFavorite = null;
     if (target.x > this.body.x) this.body.facing = 1;
     else if (target.x < this.body.x) this.body.facing = -1;
 
@@ -352,9 +648,38 @@ export class PetController {
         return;
       }
     }
+    // A remembered favorite on another platform is worth an
+    // extraordinary trip: walk off this platform, drop to the floor,
+    // then climb the favorite (the landing resumes the chain).
+    if (
+      target.favorite &&
+      target.surfaceId !== null &&
+      this.standingId !== null &&
+      target.surfaceId !== this.standingId &&
+      this.body.grounded
+    ) {
+      const surface = this.world.surfaceForElement(target.surfaceId);
+      const current = this.world.surfaceForElement(this.standingId);
+      if (
+        surface?.climbable &&
+        current &&
+        this.body.y - surface.top <= this.maxClimbRise
+      ) {
+        this.pendingFavorite = { surfaceId: target.surfaceId, finalX: target.x };
+        const halfW = this.size.width / 2;
+        const leftDist = this.body.x - current.x1;
+        const rightDist = current.x2 - this.body.x;
+        this.targetX =
+          leftDist <= rightDist ? current.x1 - halfW - 24 : current.x2 + halfW + 24;
+        this.goal = null;
+        this.machine.set('walk');
+        this.behaviorLeftMs = Infinity;
+        return;
+      }
+    }
     if (target.surfaceId !== null && this.standingId === null && this.body.grounded) {
       const surface = this.world.surfaceForElement(target.surfaceId);
-      if (surface?.climbable) {
+      if (surface?.climbable && this.body.y - surface.top <= this.maxClimbRise) {
         this.goal = {
           type: 'platform',
           surfaceId: target.surfaceId,
@@ -375,6 +700,97 @@ export class PetController {
     }
   }
 
+  /**
+   * A video started playing (semantic sensing): go to the viewing spot
+   * — on the target surface when reachable, on the floor below, or, when
+   * neither is reachable, right where the pet is — and watch: idle
+   * facing the video with an occasional react, until {@link stopMediaWatch}
+   * is called or the duration cap (default 30 s) runs out. Decisions are
+   * suspended for the duration. Never interrupts a drag, a fall, a climb
+   * or a skill cast.
+   */
+  watchMedia(target: MediaWatchTarget): void {
+    const state = this.machine.state;
+    if (state === 'dragged' || state === 'fall' || state === 'climb' || state === 'skill') return;
+    if (this.cling) return;
+    const media: MediaGoal = {
+      faceX: target.faceX,
+      durationMs: target.durationMs ?? MEDIA_WATCH_DEFAULT_MS,
+    };
+    if (target.faceX > this.body.x) this.body.facing = 1;
+    else if (target.faceX < this.body.x) this.body.facing = -1;
+
+    if (target.surfaceId !== null && target.surfaceId === this.standingId) {
+      const surface = this.world.surfaceForElement(target.surfaceId);
+      if (surface) {
+        const spot = this.clampToSurface(target.spotX, surface);
+        if (Math.abs(spot - this.body.x) <= 2) {
+          this.beginMediaWatch(media);
+          return;
+        }
+        this.goal = { type: 'point', thenReact: false, media };
+        this.targetX = spot;
+        this.machine.set('walk');
+        this.behaviorLeftMs = Infinity;
+        return;
+      }
+    }
+    if (target.surfaceId !== null && this.standingId === null && this.body.grounded) {
+      const surface = this.world.surfaceForElement(target.surfaceId);
+      if (surface?.climbable) {
+        this.goal = {
+          type: 'platform',
+          surfaceId: target.surfaceId,
+          finalX: target.spotX,
+          thenReact: false,
+          media,
+        };
+        this.targetX = this.approachX(surface);
+        this.machine.set('walk');
+        this.behaviorLeftMs = Infinity;
+        return;
+      }
+    }
+    if (target.surfaceId === null && this.standingId === null && this.body.grounded) {
+      if (Math.abs(target.spotX - this.body.x) <= 2) {
+        this.beginMediaWatch(media);
+        return;
+      }
+      this.goal = { type: 'point', thenReact: false, media };
+      this.targetX = target.spotX;
+      this.machine.set('walk');
+      this.behaviorLeftMs = Infinity;
+      return;
+    }
+    // The spot is not reachable from here: watch from the current perch.
+    this.goal = null;
+    this.beginMediaWatch(media);
+  }
+
+  /** End a media watch early (the video paused or ended). */
+  stopMediaWatch(): void {
+    if (!this.mediaWatch && !this.goal?.media) return;
+    this.endMediaWatch();
+    const state = this.machine.state;
+    if (state === 'idle' || state === 'react') this.nextDecision();
+  }
+
+  /**
+   * Celebrate in place (semantic sensing: a form was submitted). A
+   * brief react; refused while dragged, airborne, climbing, clinging
+   * or mid-cast.
+   */
+  celebrate(): void {
+    const state = this.machine.state;
+    if (state === 'dragged' || state === 'fall' || state === 'climb' || state === 'skill') return;
+    if (this.cling || !this.body.grounded) return;
+    this.goal = null;
+    this.mediaWatch = null;
+    this.vitals.boostMood(MOOD_CELEBRATE_BOOST);
+    this.machine.set('react');
+    this.behaviorLeftMs = REACT_MS;
+  }
+
   // -- Host API ----------------------------------------------------------
 
   /**
@@ -383,8 +799,11 @@ export class PetController {
    */
   doAction(action: string): void {
     if (this.machine.state === 'dragged') return;
+    if (this.cling) return;
     if (!DOABLE_STATES.has(action)) return;
     this.goal = null;
+    this.mediaWatch = null;
+    this.pendingFavorite = null;
     const state = action as PetState;
     switch (state) {
       case 'idle':
@@ -422,6 +841,63 @@ export class PetController {
     // The skill layer may claim this beat (autonomous cast).
     if (this.onDecision?.()) return;
 
+    // A media watch suspends normal decisions until it ends.
+    if (this.mediaWatch) {
+      this.mediaCycle();
+      return;
+    }
+
+    // Price curiosity (semantic sensing): occasionally go look at a
+    // price element the runtime spotted, via the normal watch path.
+    // The curiosity parameter scales the base chance (factor 1 at the
+    // baseline); low mood suppresses it.
+    const priceChance =
+      PRICE_CURIOSITY_CHANCE *
+      (0.3 + this.personality.curiosity * 1.4) *
+      (this.vitals.mood < LOW_MOOD ? LOW_MOOD_FACTOR : 1);
+    if (
+      this.onPriceCuriosity &&
+      !this.mediaWatch &&
+      this.body.grounded &&
+      this.rng() < priceChance
+    ) {
+      const target = this.onPriceCuriosity();
+      if (target) {
+        this.watch(target);
+        return;
+      }
+    }
+
+    // Low mood: a glum pet seeks out the user's cursor, walks to it
+    // and reacts there — its way of asking for attention.
+    if (
+      this.vitals.mood < LOW_MOOD &&
+      this.lastPointerFn &&
+      this.standingId === null &&
+      this.body.grounded &&
+      this.rng() < CURSOR_SEEK_CHANCE
+    ) {
+      const pointer = this.lastPointerFn();
+      if (pointer) {
+        const b = this.boundsFn();
+        this.goal = { type: 'point', thenReact: true };
+        this.targetX = Math.min(Math.max(pointer.x, b.minX), b.maxX);
+        this.machine.set('walk');
+        this.behaviorLeftMs = Infinity;
+        return;
+      }
+    }
+
+    // Memory: now and then, revisit the favorite element (故地重游)
+    // when it is currently on screen.
+    if (this.favoriteSpotFn && this.body.grounded && this.rng() < FAVORITE_VISIT_CHANCE) {
+      const spot = this.favoriteSpotFn();
+      if (spot) {
+        this.watch({ ...spot, favorite: true });
+        return;
+      }
+    }
+
     // While on a platform, sometimes hop back down to the floor.
     if (this.standingId !== null && this.rng() < PLATFORM_LEAVE_CHANCE) {
       const surface = this.world.surfaceForElement(this.standingId);
@@ -457,15 +933,54 @@ export class PetController {
     const ground = this.world.surfaceBelow(this.body.x, this.body.y);
     this.body.groundY = ground.top;
     if (this.body.stepFall(dtSec)) {
-      this.standingId = ground.elementId;
+      // A long drop sours the mood a little.
+      if (this.body.y - this.fallFromY > FAR_FALL_PX) {
+        this.vitals.dropMood(MOOD_FAR_FALL_DROP);
+      }
+      this.setStanding(ground.elementId);
+      // Second leg of a favorite trip: landed on the floor — now go
+      // climb the favorite platform instead of the landing reaction.
+      if (this.pendingFavorite) {
+        const pending = this.pendingFavorite;
+        this.pendingFavorite = null;
+        if (ground.elementId === null) {
+          const surface = this.world.surfaceForElement(pending.surfaceId);
+          if (surface && surface.climbable) {
+            this.goal = {
+              type: 'platform',
+              surfaceId: pending.surfaceId,
+              finalX: pending.finalX,
+              thenReact: true,
+            };
+            this.targetX = this.approachX(surface);
+            this.machine.set('walk');
+            this.behaviorLeftMs = Infinity;
+            this.body.clampX(bounds.minX, bounds.maxX);
+            return;
+          }
+        }
+      }
       this.machine.set('react');
       this.behaviorLeftMs = REACT_MS;
     }
     this.body.clampX(bounds.minX, bounds.maxX);
   }
 
+  /**
+   * Assign the standing surface, firing `onStand` when the pet starts
+   * standing on a new element (memory records the visit).
+   */
+  private setStanding(id: number | null): void {
+    const previous = this.standingId;
+    this.standingId = id;
+    if (id !== null && id !== previous) this.onStand?.(id);
+  }
+
   private updateWalk(dtSec: number, state: 'walk' | 'run'): void {
     const speed = state === 'walk' ? WALK_SPEED_PX_PER_SEC : RUN_SPEED_PX_PER_SEC;
+    // Support resolves against the un-slipped base: the scroll slip
+    // offset is a visual lag on top of the surface, not a new footing.
+    const baseY = this.body.y - this.slideOffsetY;
     const dx = this.targetX - this.body.x;
     if (dx !== 0) {
       const stepX = this.body.x + Math.sign(dx) * Math.min(Math.abs(dx), speed * dtSec);
@@ -474,7 +989,7 @@ export class PetController {
       const obstacles = this.world
         .surfacesInRect({
           x: Math.min(this.body.x, stepX) - 1,
-          y: this.body.y - this.size.height,
+          y: baseY - this.size.height,
           width: Math.abs(stepX - this.body.x) + 2,
           height: this.size.height,
         })
@@ -482,11 +997,15 @@ export class PetController {
           (s) =>
             s.elementId !== this.standingId &&
             s.kind !== 'floor' &&
-            this.body.y - s.top > STEP_UP_MAX_PX,
+            baseY - s.top > STEP_UP_MAX_PX,
         );
       if (obstacles.length > 0) {
         const target = obstacles.reduce((a, b) => (b.top < a.top ? b : a));
-        if (target.climbable && target.elementId !== null && this.body.y - target.top <= MAX_CLIMB_PX) {
+        if (
+          target.climbable &&
+          target.elementId !== null &&
+          baseY - target.top <= Math.min(MAX_CLIMB_PX, this.maxClimbRise)
+        ) {
           this.startClimb(target);
           return;
         }
@@ -500,18 +1019,18 @@ export class PetController {
     const arrived = this.body.moveToward(this.targetX, speed, dtSec);
 
     // Support check at the new position.
-    const support = this.world.surfaceBelow(this.body.x, this.body.y - 2);
-    if (support.top > this.body.y + SUPPORT_EPS_PX) {
+    const support = this.world.surfaceBelow(this.body.x, baseY - 2);
+    if (support.top > baseY + SUPPORT_EPS_PX) {
       // Walked past the edge: the next surface is further down.
       this.startFall();
       return;
     }
-    if (support.top < this.body.y - SUPPORT_EPS_PX) {
+    if (support.top < baseY - SUPPORT_EPS_PX) {
       // A low step the probe let through: step up onto it.
-      this.body.y = support.top;
+      this.body.y = support.top + this.slideOffsetY;
       this.body.groundY = support.top;
     }
-    this.standingId = support.elementId;
+    this.setStanding(support.elementId);
 
     if (arrived) this.onArrive();
   }
@@ -534,17 +1053,20 @@ export class PetController {
     this.body.y = surface.top;
     this.body.groundY = surface.top;
     this.body.grounded = true;
-    this.standingId = surface.elementId;
+    this.setStanding(surface.elementId);
     this.climbId = null;
     this.body.x = this.clampToSurface(this.body.x, surface);
 
     if (this.goal?.type === 'platform' && this.goal.surfaceId === surface.elementId) {
-      const { finalX, thenReact } = this.goal;
+      const { finalX, thenReact, media } = this.goal;
       if (finalX !== undefined) {
-        this.goal = { type: 'point', thenReact };
+        this.goal = { type: 'point', thenReact, media };
         this.targetX = this.clampToSurface(finalX, surface);
         this.machine.set('walk');
         this.behaviorLeftMs = Infinity;
+      } else if (media) {
+        this.goal = null;
+        this.beginMediaWatch(media);
       } else {
         this.goal = null;
         this.nextDecision();
@@ -562,19 +1084,32 @@ export class PetController {
         this.startClimb(surface);
         return;
       }
+      const { media } = this.goal;
       this.goal = null;
-      this.nextDecision();
+      if (media) this.beginMediaWatch(media);
+      else this.nextDecision();
       return;
     }
     if (this.goal?.type === 'point') {
-      const { thenReact } = this.goal;
+      const { thenReact, media } = this.goal;
       this.goal = null;
-      if (thenReact) {
+      if (media) {
+        this.beginMediaWatch(media);
+      } else if (thenReact) {
+        // Arriving at what the user pointed at is a small triumph.
+        this.vitals.boostMood(MOOD_WATCH_BOOST);
         this.machine.set('react');
         this.behaviorLeftMs = REACT_MS;
       } else {
         this.nextDecision();
       }
+      return;
+    }
+    // No goal, but a favorite trip is waiting on a drop (the pet
+    // reached the platform edge while still supported): drop now so
+    // the landing can resume the chain.
+    if (this.pendingFavorite) {
+      this.startFall();
       return;
     }
     this.nextDecision();
@@ -593,12 +1128,174 @@ export class PetController {
   }
 
   private startFall(): void {
+    this.fallFromY = this.body.y;
     this.body.drop();
     this.standingId = null;
     this.climbId = null;
+    this.cling = null;
     this.goal = null;
     this.machine.set('fall');
     this.behaviorLeftMs = Infinity;
+  }
+
+  // -- Scroll physics -----------------------------------------------------
+
+  /**
+   * Advance the slide/tilt model one frame. Slide applies only while
+   * the pet is grounded in a resting or locomotion state; airborne,
+   * dragged and clinging frames just bleed the velocities off. The
+   * tilt spring always runs so the sprite settles back to upright.
+   */
+  private updateScrollPhysics(dtSec: number, bounds: WorldBounds): void {
+    const state = this.machine.state;
+    const applicable =
+      this.cling === null &&
+      this.body.grounded &&
+      state !== 'dragged' &&
+      state !== 'fall' &&
+      state !== 'climb';
+    const scrollVelX = this.tracker?.velocityX ?? 0;
+    const scrollVelY = this.tracker?.velocityY ?? 0;
+
+    if (applicable) {
+      // Horizontal: page content appears to rush past at -scrollVel;
+      // friction drags the pet along with a slip factor.
+      const targetSlideX = -scrollVelX * SCROLL_SLIP_GAIN;
+      this.slideVelX += (targetSlideX - this.slideVelX) * Math.min(1, dtSec * SCROLL_SLIDE_RESPONSE);
+      // Vertical: the pet lags behind its surface's rush, slipping in
+      // the scroll direction relative to the surface.
+      const targetSlideY = scrollVelY * SCROLL_SLIP_GAIN;
+      this.slideVelY += (targetSlideY - this.slideVelY) * Math.min(1, dtSec * SCROLL_SLIDE_RESPONSE);
+      // A leaning pet topples toward its lean.
+      this.slideVelX += this.tiltRad * SCROLL_TOPPLE_ACCEL * dtSec;
+
+      if (this.slideVelX !== 0) {
+        this.body.x = Math.min(
+          Math.max(this.body.x + this.slideVelX * dtSec, bounds.minX),
+          bounds.maxX,
+        );
+      }
+      if (this.standingId !== null) {
+        this.slideOffsetY += this.slideVelY * dtSec;
+        this.slideOffsetY -= this.slideOffsetY * Math.min(1, dtSec * SCROLL_SLIP_RETURN_RATE);
+        this.slideOffsetY = Math.min(Math.max(this.slideOffsetY, -MAX_SLIP_PX), MAX_SLIP_PX);
+      } else {
+        // The floor has nothing to slip against.
+        this.slideOffsetY = 0;
+      }
+    } else {
+      const bleed = Math.max(0, 1 - dtSec * SCROLL_SLIDE_RESPONSE);
+      this.slideVelX *= bleed;
+      this.slideVelY *= bleed;
+      if (!this.body.grounded) this.slideOffsetY = 0;
+    }
+
+    // Tilt: lean with the horizontal slide, lean back against a
+    // vertical slip; spring back to upright.
+    const leanX = Math.min(
+      Math.max(this.slideVelX * TILT_PER_SLIDE_PX, -MAX_TILT_RAD),
+      MAX_TILT_RAD,
+    );
+    const leanY = Math.min(
+      Math.max(-this.body.facing * this.slideVelY * TILT_PER_SLIP_PX, -MAX_TILT_RAD * 0.7),
+      MAX_TILT_RAD * 0.7,
+    );
+    const target = Math.min(Math.max(leanX + leanY, -MAX_TILT_RAD), MAX_TILT_RAD);
+    const accel = (target - this.tiltRad) * TILT_SPRING_PER_SEC2 - this.tiltVel * TILT_DAMPING_PER_SEC;
+    this.tiltVel += accel * dtSec;
+    this.tiltRad += this.tiltVel * dtSec;
+  }
+
+  /** Grab the top edge of a surface that is rushing out of the viewport. */
+  private startCling(surface: ResolvedSurface): void {
+    if (surface.elementId === null) return;
+    this.cling = { surfaceId: surface.elementId, leftMs: CLING_MAX_MS };
+    this.standingId = null;
+    this.climbId = null;
+    this.goal = null;
+    this.slideOffsetY = 0;
+    this.body.grounded = false;
+    this.body.vx = 0;
+    this.body.vy = 0;
+    // Hang at the viewport's top edge, in the climb pose.
+    this.body.y = this.size.height;
+    this.machine.set('climb');
+    this.behaviorLeftMs = Infinity;
+  }
+
+  /**
+   * While clinging, the pet hangs at the viewport top for up to
+   * CLING_MAX_MS: if its surface comes back into view it re-stands (or
+   * drops the last few pixels onto it); otherwise it lets go and falls.
+   */
+  private updateCling(dtMs: number, bounds: WorldBounds): void {
+    const cling = this.cling;
+    if (!cling) return;
+    cling.leftMs -= dtMs;
+    this.body.y = this.size.height;
+    this.body.clampX(bounds.minX, bounds.maxX);
+
+    const surface = this.world.surfaceForElement(cling.surfaceId);
+    if (surface) {
+      const inX = this.body.x >= surface.x1 - 1 && this.body.x <= surface.x2 + 1;
+      if (inX && surface.top >= this.body.y + SUPPORT_EPS_PX && surface.top <= bounds.groundY) {
+        // The surface sank back below the pet: drop onto it.
+        this.cling = null;
+        this.startFall();
+        return;
+      }
+      if (inX && surface.top >= 0 && surface.top < this.body.y) {
+        // Its top edge is back in view: re-stand on it.
+        this.cling = null;
+        this.setStanding(surface.elementId);
+        this.body.y = surface.top;
+        this.body.groundY = surface.top;
+        this.body.grounded = true;
+        this.machine.set('idle');
+        this.behaviorLeftMs = 1200;
+        return;
+      }
+    }
+    if (cling.leftMs <= 0) {
+      this.cling = null;
+      this.startFall();
+    }
+  }
+
+  // -- Media watch ---------------------------------------------------------
+
+  /** Settle into watching: idle facing the target, decisions suspended. */
+  private beginMediaWatch(media: MediaGoal): void {
+    this.vitals.boostMood(MOOD_MEDIA_WATCH_BOOST);
+    this.mediaWatch = { faceX: media.faceX, leftMs: media.durationMs };
+    if (media.faceX > this.body.x) this.body.facing = 1;
+    else if (media.faceX < this.body.x) this.body.facing = -1;
+    this.machine.set('idle');
+    this.behaviorLeftMs = 1200 + this.rng() * 1200;
+  }
+
+  /** Clear the watch mode and any goal still heading toward a watch. */
+  private endMediaWatch(): void {
+    this.mediaWatch = null;
+    if (this.goal?.media) this.goal = null;
+  }
+
+  /** One watch beat: mostly idle gazing, sometimes a react. */
+  private mediaCycle(): void {
+    const watch = this.mediaWatch;
+    if (!watch) {
+      this.nextDecision();
+      return;
+    }
+    if (watch.faceX > this.body.x) this.body.facing = 1;
+    else if (watch.faceX < this.body.x) this.body.facing = -1;
+    if (this.rng() < MEDIA_WATCH_REACT_CHANCE) {
+      this.machine.set('react');
+      this.behaviorLeftMs = REACT_MS;
+    } else {
+      this.machine.set('idle');
+      this.behaviorLeftMs = 2000 + this.rng() * 2000;
+    }
   }
 
   /** Floor-side approach point for a platform: just outside its nearer edge. */
@@ -626,6 +1323,7 @@ export class PetController {
   }
 
   private updateDragged(dtSec: number, bounds: WorldBounds): void {
+    this.draggedMs += dtSec * 1000;
     if (!this.dragTarget) return;
     const tx = Math.min(Math.max(this.dragTarget.x, bounds.minX), bounds.maxX);
     const ty = Math.min(Math.max(this.dragTarget.y, bounds.minY), bounds.groundY);

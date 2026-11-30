@@ -5,11 +5,59 @@
 
 export { Body, GRAVITY_PX_PER_SEC2, RUN_SPEED_PX_PER_SEC, WALK_SPEED_PX_PER_SEC } from './motion';
 export { DecisionMaker } from './decisions';
-export type { Decision, DecisionMakerOptions } from './decisions';
+export type { Decision, DecisionMakerOptions, PlatformOption } from './decisions';
 export { PetInteraction, THROW_MIN_SPEED_PX_PER_SEC } from './interaction';
 export type { PetInteractionOptions, PointerPoint, ReleaseInfo } from './interaction';
 export { PetController } from './controller';
-export type { PetControllerOptions, WorldBounds } from './controller';
+export type {
+  MediaWatchTarget,
+  MemoryHooks,
+  PetControllerOptions,
+  PetStateSnapshot,
+  WatchTarget,
+  WorldBounds,
+} from './controller';
+export { ScrollTracker } from './scroll-physics';
+export type { ScrollSample } from './scroll-physics';
+export {
+  CALM_PERSONALITY,
+  ENERGY_RATE_PER_SEC,
+  ENERGY_START,
+  FAR_FALL_PX,
+  HARD_THROW_SPEED_PX_PER_SEC,
+  HIGH_MOOD,
+  LOW_ENERGY,
+  LOW_MOOD,
+  MOOD_CELEBRATE_BOOST,
+  MOOD_CLICK_BOOST,
+  MOOD_DRAG_PLAY_BOOST,
+  MOOD_FAR_FALL_DROP,
+  MOOD_HARD_THROW_DROP,
+  MOOD_MEDIA_WATCH_BOOST,
+  MOOD_SAY_BOOST,
+  MOOD_SKILL_BOOST,
+  MOOD_START,
+  MOOD_WATCH_BOOST,
+  NEUTRAL_VITALS,
+  PERSONALITY_PRESETS,
+  Vitals,
+  maxClimbRisePx,
+  resolvePersonality,
+} from './vitals';
+export type {
+  PersonalityInput,
+  PersonalityParams,
+  PersonalityPreset,
+  VitalsSnapshot,
+} from './vitals';
+export {
+  FAVORITE_MIN_COUNT,
+  MEMORY_BONUS_CAP,
+  MEMORY_BONUS_PER_COUNT,
+  MEMORY_CAP,
+  PetMemory,
+} from './memory';
+export type { MemoryEntry, MemoryStorage } from './memory';
 
 /** Standard pet states (docs/SPEC.md §3 action vocabulary). */
 export type PetState =

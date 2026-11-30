@@ -10,7 +10,7 @@
  * simply empty and the pet degrades to floor-only mode (docs §7.5).
  */
 
-import { classifyElement } from './classifier';
+import { classifyElement, classifySemantics } from './classifier';
 import { GeometryTable } from './geometry';
 import type {
   ClassifiedEntry,
@@ -119,6 +119,7 @@ export class SensingEngine {
         id: this.idFor(el),
         el,
         kind: classifyElement(facts),
+        semantics: classifySemantics(facts),
         rect: facts.rect,
         fixed: facts.fixed,
         forceStand: facts.dataPet === 'stand',

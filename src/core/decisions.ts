@@ -4,9 +4,23 @@
  * state expires, a walk arrives, a fall lands. It only ever chooses from
  * the self-driven states (idle/walk/run/sleep/react); interaction states
  * (dragged, fall) and skills are entered through other paths.
+ *
+ * Personality parameters, the mood/energy meters and element memory
+ * scale the weights and chances (see vitals.ts / memory.ts); every
+ * scale factor is calibrated to 1 at the calm baseline with neutral
+ * meters, so an unconfigured pet behaves exactly as before.
  */
 
 import type { PetState } from './index';
+import type { PersonalityParams, VitalsSnapshot } from './vitals';
+import {
+  CALM_PERSONALITY,
+  HIGH_MOOD,
+  LOW_ENERGY,
+  LOW_MOOD,
+  NEUTRAL_VITALS,
+  maxClimbRisePx,
+} from './vitals';
 
 /** One chosen behavior. */
 export interface Decision {
@@ -32,6 +46,14 @@ export interface PlatformOption {
   id: number;
   /** Floor-side approach x: where the pet stands before climbing. */
   baseX: number;
+  /**
+   * Height of the platform top above the pet's current footing, px.
+   * When set, the bravery parameter gates the pick: rises beyond
+   * {@link maxClimbRisePx} are never chosen. Undefined = ungated.
+   */
+  risePx?: number;
+  /** Memory descriptor key for this platform's element, if known. */
+  memoryKey?: string | null;
 }
 
 export interface DecisionMakerOptions {
@@ -45,6 +67,19 @@ export interface DecisionMakerOptions {
   platforms?: () => PlatformOption[];
   /** Whether the pet is currently standing on the viewport floor. */
   onFloor?: () => boolean;
+  /** Resolved personality parameters; defaults to the calm baseline. */
+  personality?: PersonalityParams;
+  /** Live mood/energy readings; defaults to neutral (no modifiers). */
+  vitals?: () => VitalsSnapshot;
+  /** Extra decision weight for a platform the pet remembers (≥ 0). */
+  memoryBonus?: (option: PlatformOption) => number;
+  /**
+   * The pet's favorite platform among the given (bravery-filtered)
+   * options, or null. Consulted before the generic platform roll.
+   */
+  favoritePlatform?: (options: PlatformOption[]) => PlatformOption | null;
+  /** The pet's current anchor x; used to shorten walks when tired. */
+  currentX?: () => number;
 }
 
 /** Behavior durations, ms (docs/DESIGN.md §6, docs/SPEC.md §3). */
@@ -64,6 +99,14 @@ const SLEEP_BASE_CHANCE = 0.04;
 const SLEEP_STREAK_CHANCE = 0.35;
 /** Consecutive idle decisions that count as a "long idle streak". */
 const IDLE_STREAK_FOR_SLEEP = 3;
+/** Sleep chance floor per decision once energy runs low. */
+const LOW_ENERGY_SLEEP_CHANCE = 0.55;
+/** Chance per floor decision to head straight back to the favorite platform. */
+const FAVORITE_RETURN_CHANCE = 0.15;
+/** Exploration multiplier while mood is low: the pet hugs the floor. */
+const LOW_MOOD_EXPLORATION_FACTOR = 0.4;
+/** Fraction of the roaming span a tired pet's walks are confined to. */
+const TIRED_WALK_SPAN_FACTOR = 0.35;
 
 interface WeightedChoice {
   state: PetState;
@@ -76,8 +119,15 @@ export class DecisionMaker {
   private readonly bounds: () => { minX: number; maxX: number };
   private readonly platformsFn?: () => PlatformOption[];
   private readonly onFloorFn?: () => boolean;
+  private readonly personality: PersonalityParams;
+  private readonly vitalsFn?: () => VitalsSnapshot;
+  private readonly memoryBonusFn?: (option: PlatformOption) => number;
+  private readonly favoritePlatformFn?: (options: PlatformOption[]) => PlatformOption | null;
+  private readonly currentXFn?: () => number;
   /** Consecutive decisions spent idling; long streaks invite sleep. */
   private idleStreak = 0;
+  /** Vitals as read by the in-flight decide() call (reused by helpers). */
+  private lastVitals: VitalsSnapshot = NEUTRAL_VITALS;
 
   constructor(options: DecisionMakerOptions = {}) {
     this.rng = options.rng ?? Math.random;
@@ -85,6 +135,11 @@ export class DecisionMaker {
     this.bounds = options.bounds ?? (() => ({ minX: 0, maxX: 0 }));
     this.platformsFn = options.platforms;
     this.onFloorFn = options.onFloor;
+    this.personality = options.personality ?? { ...CALM_PERSONALITY };
+    this.vitalsFn = options.vitals;
+    this.memoryBonusFn = options.memoryBonus;
+    this.favoritePlatformFn = options.favoritePlatform;
+    this.currentXFn = options.currentX;
   }
 
   /** Choose the next behavior, given the state that just completed. */
@@ -100,44 +155,103 @@ export class DecisionMaker {
     }
 
     this.idleStreak = from === 'idle' ? this.idleStreak + 1 : 0;
+    const params = this.personality;
+    const vitals = this.vitalsFn?.() ?? NEUTRAL_VITALS;
+    this.lastVitals = vitals;
 
-    const sleepChance = this.idleStreak >= IDLE_STREAK_FOR_SLEEP ? SLEEP_STREAK_CHANCE : SLEEP_BASE_CHANCE;
+    // An empty tank forces sleep at the next decision point.
+    if (vitals.energy <= 0) return this.sleepDecision();
+
+    // Sleepiness scales both sleep chances (factor 1 at the baseline);
+    // low energy overrides them with a strong floor.
+    const sleepFactor = 0.3 + params.sleepiness * 1.4;
+    let sleepChance =
+      (this.idleStreak >= IDLE_STREAK_FOR_SLEEP ? SLEEP_STREAK_CHANCE : SLEEP_BASE_CHANCE) *
+      sleepFactor;
+    if (vitals.energy < LOW_ENERGY) sleepChance = Math.max(sleepChance, LOW_ENERGY_SLEEP_CHANCE);
     if (this.rng() < sleepChance) return this.sleepDecision();
-    if (this.rng() < REACT_CHANCE) return { state: 'react', durationMs: REACT_DURATION_MS };
+
+    // A delighted pet performs more often.
+    const reactChance = vitals.mood >= HIGH_MOOD ? REACT_CHANCE * 2 : REACT_CHANCE;
+    if (this.rng() < reactChance) return { state: 'react', durationMs: REACT_DURATION_MS };
 
     // Occasionally head for a climbable platform (P1): walk to the
-    // floor point below it; the controller climbs on arrival.
+    // floor point below it; the controller climbs on arrival. Bravery
+    // filters out rises the pet would not attempt; curiosity scales
+    // how often it explores at all (and low mood suppresses it).
     if (this.onFloorFn?.() && this.platformsFn) {
-      const platforms = this.platformsFn();
-      if (platforms.length > 0 && this.rng() < PLATFORM_CHANCE) {
-        const picked = platforms[Math.min(platforms.length - 1, Math.floor(this.rng() * platforms.length))];
-        return { state: 'walk', targetX: picked.baseX, platformId: picked.id };
+      const platforms = this.bravePlatforms(this.platformsFn());
+      if (platforms.length > 0) {
+        // Memory: now and then, go straight back to the favorite spot.
+        if (this.favoritePlatformFn) {
+          const favorite = this.favoritePlatformFn(platforms);
+          if (favorite && this.rng() < FAVORITE_RETURN_CHANCE) {
+            return { state: 'walk', targetX: favorite.baseX, platformId: favorite.id };
+          }
+        }
+        let platformChance = PLATFORM_CHANCE * (0.3 + params.curiosity * 1.4);
+        if (vitals.mood < LOW_MOOD) platformChance *= LOW_MOOD_EXPLORATION_FACTOR;
+        if (this.rng() < platformChance) {
+          const picked = this.pickPlatform(platforms);
+          return { state: 'walk', targetX: picked.baseX, platformId: picked.id };
+        }
       }
     }
 
+    // Activity scales locomotion weights (factor 1 at the baseline);
+    // low energy halves them, high mood makes running likelier.
+    const walkScale = 0.4 + params.activity * 1.2;
+    const runScale = (0.2 + params.activity * 1.6) * (vitals.mood >= HIGH_MOOD ? 1.5 : 1);
+    const energyScale = vitals.energy < LOW_ENERGY ? 0.5 : 1;
     const choices: WeightedChoice[] =
       from === 'idle'
         ? [
-            { state: 'walk', weight: 45 },
+            { state: 'walk', weight: 45 * walkScale * energyScale },
             { state: 'idle', weight: 30 },
-            { state: 'run', weight: 12 },
+            { state: 'run', weight: 12 * runScale * energyScale },
           ]
         : [
             { state: 'idle', weight: 55 },
-            { state: 'walk', weight: 25 },
-            { state: 'run', weight: 8 },
+            { state: 'walk', weight: 25 * walkScale * energyScale },
+            { state: 'run', weight: 8 * runScale * energyScale },
           ];
     const picked = this.pick(choices);
     if (picked === 'walk' || picked === 'run') {
       return { state: picked, targetX: this.pickTargetX() };
     }
-    return { state: 'idle', durationMs: this.range(IDLE_MIN_MS, IDLE_MAX_MS) };
+    // Livelier pets idle for less time (scale 1 at the baseline).
+    const idleScale = 1.25 - params.activity * 0.5;
+    return { state: 'idle', durationMs: this.range(IDLE_MIN_MS, IDLE_MAX_MS) * idleScale };
   }
 
   private sleepDecision(): Decision {
     this.idleStreak = 0;
     this.onSleep?.();
-    return { state: 'sleep', durationMs: this.range(SLEEP_MIN_MS, SLEEP_MAX_MS) };
+    // Sleepier pets sleep longer (scale 1 at the baseline).
+    const scale = 0.7 + this.personality.sleepiness * 0.6;
+    return { state: 'sleep', durationMs: this.range(SLEEP_MIN_MS, SLEEP_MAX_MS) * scale };
+  }
+
+  /** Drop platform options whose rise exceeds what bravery allows. */
+  private bravePlatforms(platforms: PlatformOption[]): PlatformOption[] {
+    const maxRise = maxClimbRisePx(this.personality);
+    return platforms.filter((p) => p.risePx === undefined || p.risePx <= maxRise);
+  }
+
+  /**
+   * Weighted platform pick: every option weighs 1 plus its memory
+   * bonus, so familiar elements attract the pet without starving the
+   * others. With no bonuses this is the uniform pick it replaces.
+   */
+  private pickPlatform(platforms: PlatformOption[]): PlatformOption {
+    const weights = platforms.map((p) => 1 + (this.memoryBonusFn?.(p) ?? 0));
+    const total = weights.reduce((sum, w) => sum + w, 0);
+    let roll = this.rng() * total;
+    for (let i = 0; i < platforms.length; i++) {
+      roll -= weights[i];
+      if (roll < 0) return platforms[i];
+    }
+    return platforms[platforms.length - 1];
   }
 
   private pick(choices: WeightedChoice[]): PetState {
@@ -152,6 +266,14 @@ export class DecisionMaker {
 
   private pickTargetX(): number {
     const { minX, maxX } = this.bounds();
+    // A tired pet keeps its walks short, around where it already is.
+    if (this.lastVitals.energy < LOW_ENERGY && this.currentXFn) {
+      const span = Math.max(0, maxX - minX);
+      const cx = this.currentXFn();
+      const lo = Math.max(minX, cx - span * TIRED_WALK_SPAN_FACTOR);
+      const hi = Math.min(maxX, cx + span * TIRED_WALK_SPAN_FACTOR);
+      return lo + this.rng() * Math.max(0, hi - lo);
+    }
     return minX + this.rng() * Math.max(0, maxX - minX);
   }
 
