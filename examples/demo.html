@@ -59,15 +59,21 @@
       </div>
 
       <p>
-        Scroll, click and resize the window: for now the overlay stays invisible and out of the way
-        — Stage 1 only proves the mount lifecycle. Behavior arrives in Stage 2.
+        The cat lives at the bottom of the viewport: it idles, blinks, and every few seconds
+        walks back and forth, turning around at the edges. It never intercepts your clicks —
+        the buttons above stay fully usable.
+      </p>
+      <p>
+        Note: this page must be served over HTTP (e.g. <code>npx serve .</code> from the repo
+        root), because the pet pack's <code>pet.json</code> is fetched — opening the file
+        directly via <code>file://</code> will not load the pet.
       </p>
     </main>
 
-    <!-- Build first (pnpm build), then this page works as-is. -->
+    <!-- Build first (pnpm build), then serve the repo root statically. -->
     <script src="../dist/page-pet.iife.js"></script>
     <script>
-      PagePet.init({});
+      PagePet.init({ pet: 'default-cat', petUrl: '../pets/default-cat' });
     </script>
   </body>
 </html>
